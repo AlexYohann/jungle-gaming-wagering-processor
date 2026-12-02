@@ -1,0 +1,89 @@
+# Log de decisões
+
+Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvios do plano do `CLAUDE.md`. Cada entrada é estável (não renumerar); decisões revistas ganham uma nova entrada que referencia a anterior.
+
+---
+
+## D-001 — Ordem das fases alterada (Docker indisponível)
+
+- **Data:** 2026-12-02
+- **Contexto:** o ambiente de desenvolvimento ainda não tem Docker. As Fases 1, 3 e seguintes dependem de PostgreSQL e LocalStack reais (o `CLAUDE.md` proíbe mocks de banco/fila nos testes de integração).
+- **Decisão:** executar **Fase 0 → Fase 2** (domínio + testes unitários, apenas Bun). A **Fase 1 só começa quando o usuário avisar** que o Docker está disponível. Depois: 1 → 3 → 4 → … → 11.
+- **Consequência:** a Fase 2 antecipa o mínimo de tooling necessário para rodar lint, typecheck e testes (`package.json`, `tsconfig.json`, ESLint, `bun test`). NestJS, MikroORM, migrations e Docker Compose continuam na Fase 1. O domínio não depende de nenhum deles, então não há retrabalho.
+
+## D-002 — Uma BET só pode ser revertida uma vez no total
+
+- **Texto do desafio:** §7 "Uma referência não pode ser revertida duas vezes **pelo mesmo tipo de operação**".
+- **Problema:** lido literalmente, permitiria REFUND **e** ROLLBACK da mesma BET — o mesmo dinheiro voltaria duas vezes ao jogador.
+- **Decisão (mais estrita):** cada transação referenciável tem **no máximo uma reversão `PROCESSED`** (REFUND *ou* ROLLBACK). Violação → `REFERENCE_ALREADY_REVERSED`. Garantia no schema: índice único parcial `UNIQUE (reference_transaction_id) WHERE status = 'PROCESSED' AND kind IN ('REFUND','ROLLBACK')`.
+- REFUND referencia apenas BET. ROLLBACK referencia BET, WIN ou REFUND (ROLLBACK de REFUND re-debita). ROLLBACK de ROLLBACK, LOSS ou OPENING → `REFERENCE_KIND_NOT_REVERSIBLE`.
+- Um REFUND que já foi revertido por ROLLBACK continua contando como a reversão da BET: a BET não pode ser reembolsada de novo.
+
+## D-003 — Referência opcional em WIN e LOSS
+
+- **Decisão:** WIN e LOSS podem informar `referenceExternalTransactionId` apontando para a BET da rodada. Se informada, passa pelas mesmas validações de referência: ausente → `PENDING_REFERENCE`; referência que não é BET ou com provider/player/wallet/moeda/rodada divergente → `REFERENCE_MISMATCH`; BET `REJECTED`/`FAILED` → `REFERENCE_NOT_PROCESSED`.
+- WIN não precisa ter valor igual ao da BET. Uma BET pode ter vários WINs (rodadas com múltiplos prêmios); WIN/LOSS não "consomem" a BET.
+
+## D-004 — Sem arredondamento implícito; teto de valor
+
+- Entradas com mais de 2 casas decimais são **rejeitadas**, nunca arredondadas: arredondar alteraria silenciosamente um valor financeiro. Com escala fixa e só soma/subtração, nenhuma operação interna precisa arredondar.
+- Teto: o maior valor representável em `numeric(20,2)` (até 18 dígitos inteiros). Resultado de operação acima do teto → `MoneyOverflowError`.
+
+## D-005 — Formato de entrada de valores
+
+- `amount` deve ser **string** (`^(0|[1-9]\d{0,17})(\.\d{1,2})?$`); `number` no JSON é payload inválido. `"25"` e `"25.5"` são aceitos e normalizados para `"25.00"` e `"25.50"`. Rejeitados: vazio, `NaN`, `Infinity`, notação científica, sinal, espaços, zeros à esquerda (`"01"`), `".5"`, `"5."`.
+- Valor zero é aceito apenas em `initialBalance`. Transações de aposta exigem valor > 0 (também `CHECK (amount > 0)` no schema).
+- Moeda: ISO-4217 em 3 letras maiúsculas. O sistema opera em BRL, mas o modelo é multi-moeda e os conflitos são testados.
+
+## D-006 — Algoritmo do `payloadHash`
+
+- SHA-256 em hexadecimal minúsculo do **JSON canônico** dos campos de negócio: `providerId, externalTransactionId, playerId, walletId, roundId, gameId, kind, money{amount, currency}, referenceExternalTransactionId`.
+- Canônico = chaves ordenadas recursivamente (ordem de code unit), sem espaços, `money.amount` já normalizado para 2 casas, campos ausentes omitidos (não serializados como `null`).
+- `idempotencyKey`, headers e metadados de transporte (`messageId`, `occurredAt`, `type`) ficam fora do hash.
+
+## D-007 — Conflitos de idempotência
+
+- A `Idempotency-Key` é a fonte da verdade. Mesma key + mesmo hash → replay. Mesma key + hash diferente → `IDEMPOTENCY_CONFLICT`.
+- Mesmo `(providerId, externalTransactionId)` chegando com **outra** key também é `IDEMPOTENCY_CONFLICT` (a operação do provedor já existe com outra identidade).
+- No SQS, `data.idempotencyKey` é obrigatório (mesma regra do header HTTP).
+
+## D-008 — O que é persistido em cada rejeição
+
+- `WALLET_NOT_FOUND` **não** persiste transação (não há wallet para a FK nem para travar). Resposta 404 / ack no SQS com log e métrica.
+- `PLAYER_WALLET_MISMATCH` e `CURRENCY_MISMATCH` persistem como `REJECTED` (a wallet existe; o registro é auditável e o replay é determinístico).
+- Em `PLAYER_WALLET_MISMATCH` o `resultBalance` fica vazio: não expor o saldo de uma wallet de outro jogador.
+- Payload inválido (incluindo `REFERENCE_REQUIRED` e `kind=OPENING`) não é persistido: é rejeitado na borda (400 / DLQ).
+
+## D-009 — Replay preserva o status HTTP do original
+
+- Replay de transação `PROCESSED` → 200 (o original foi 201); `REJECTED` → 422; `PENDING_REFERENCE` → 202. Sempre com `idempotentReplay: true` e o corpo original (incluindo `resultBalance`).
+- Se a transação saiu de `PENDING_REFERENCE` para um estado terminal entre a requisição original e o replay, o replay devolve o **estado atual** (o resultado final é o que o provedor precisa).
+
+## D-010 — Transação interna OPENING
+
+- Criada apenas por factory interna (`WagerTransaction.createOpening`), já `PROCESSED`, na mesma transação SQL da wallet.
+- Identidade: `providerId = "system"`, `externalTransactionId = idempotencyKey = "opening:{walletId}"`, `roundId = "opening"`, `gameId = "system"`.
+- Saldo inicial zero → nenhuma transação OPENING nem lançamento.
+
+## D-011 — Política de PENDING_REFERENCE
+
+- Backoff exponencial: 1s, 2s, 4s, … com teto de 5 min por espera.
+- Limite por **TTL de 24h** contado a partir de `createdAt` (configurável por env para testes). Justificativa: provedores reenviam a referência em segundos/minutos; 24h cobre incidentes longos do lado deles sem manter dinheiro "em suspenso" indefinidamente.
+- Esgotado o TTL: `REJECTED` com `REFERENCE_NOT_FOUND` + evento `WagerTransactionRejected`.
+
+## D-012 — Uso de `FAILED` (pendente)
+
+- O domínio suporta `fail(code)` a partir de `PENDING`/`PENDING_REFERENCE`. A política de quando a aplicação marca `FAILED` com `INTERNAL_PERMANENT_ERROR` (ex.: erro permanente não-negocial ao reprocessar uma pendente) será definida na Fase 4/6 e registrada aqui.
+
+## D-013 — Erro transitório não é `FailureCode`
+
+- `FailureCode` descreve resultados persistidos e terminais. Falha transitória de infraestrutura não gera registro: responde HTTP 503 + `Retry-After` com código de transporte `SERVICE_UNAVAILABLE` (`retryable: true`). No SQS, não há ack e a visibilidade volta com backoff.
+
+## D-014 — Backoff da outbox determinístico no domínio
+
+- `OutboxMessage.scheduleRetry(now)` calcula `1s · 2^(attempts-1)` com teto de 5 min, sem jitter (o domínio fica determinístico e testável). A concorrência entre publishers é resolvida por `FOR UPDATE SKIP LOCKED`, não por jitter.
+
+## D-015 — Regras de domínio concentradas em `settleWagerTransaction`
+
+- `Wallet` não conhece apostas: expõe `credit`/`debit` e lança `InsufficientFundsError` genérico. A função de domínio `settleWagerTransaction` aplica as regras de cada kind na ordem player → moeda → referência → saldo, e mapeia `InsufficientFundsError` para `INSUFFICIENT_FUNDS` (BET) ou `REVERSAL_INSUFFICIENT_FUNDS` (ROLLBACK de WIN/REFUND). O use case da Fase 4 só carrega dados, chama essa função e persiste o resultado.
+- `Wallet.open` devolve `{ wallet, openingEntry? }`: o lançamento de abertura nasce junto com a wallet, mantendo "toda alteração de saldo tem lançamento" e `version = 1`.

@@ -1,0 +1,10 @@
+node_modules/
+coverage/
+dist/
+.env
+.env.*
+!.env.example
+
+# Local tooling state (Claude plugins) — not part of the project
+.remember/
+.github/copilot-instructions.md
