@@ -1,0 +1,20 @@
+{
+  "name": "wagering-processor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "bun test test/unit",
+    "test": "bun test test/unit",
+    "check": "bun run lint && bun run typecheck && bun run test:unit"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/bun": "^1.4.5",
+    "eslint": "^10.16.0",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.74.0"
+  }
+}

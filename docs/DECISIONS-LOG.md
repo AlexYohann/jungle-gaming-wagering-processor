@@ -87,3 +87,17 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 
 - `Wallet` não conhece apostas: expõe `credit`/`debit` e lança `InsufficientFundsError` genérico. A função de domínio `settleWagerTransaction` aplica as regras de cada kind na ordem player → moeda → referência → saldo, e mapeia `InsufficientFundsError` para `INSUFFICIENT_FUNDS` (BET) ou `REVERSAL_INSUFFICIENT_FUNDS` (ROLLBACK de WIN/REFUND). O use case da Fase 4 só carrega dados, chama essa função e persiste o resultado.
 - `Wallet.open` devolve `{ wallet, openingEntry? }`: o lançamento de abertura nasce junto com a wallet, mantendo "toda alteração de saldo tem lançamento" e `version = 1`.
+
+## D-016 — Validações extras em `WagerTransaction.create` (Fase 2)
+
+- BET não pode carregar `referenceExternalTransactionId` → `INVALID_PAYLOAD` (uma aposta não depende de nenhuma outra operação).
+- Uma transação não pode referenciar a si mesma (`referenceExternalTransactionId === externalTransactionId`) → `INVALID_PAYLOAD`.
+- `providerId = "system"` é reservado para a OPENING (D-010) → `INVALID_PAYLOAD` se vier de fora.
+- Identificadores (`providerId`, `externalTransactionId`, `idempotencyKey`, `walletId`, `playerId`, `roundId`, `gameId`, referência) precisam ser não vazios e ter no máximo 255 caracteres. Formato UUID de `walletId`/`playerId` será validado na borda (zod) na Fase 4.
+- `create` calcula o `payloadHash` a partir dos próprios campos: é impossível persistir uma transação cujo hash não corresponda ao conteúdo.
+
+## D-017 — Tooling: TypeScript 6.0 e config do ESLint em `.mjs`
+
+- `typescript-eslint` 8.x aceita TypeScript `<6.1`; o `bun add typescript` trouxe a 7.x. TypeScript fixado em `~6.0`.
+- Config do ESLint em `eslint.config.mjs`: a versão `.ts` exigiria a dependência extra `jiti` só para carregar a config.
+- Regras: `strictTypeChecked` do typescript-eslint, `no-explicit-any`, `no-floating-promises`, `parseFloat`/`parseInt` proibidos como globais e imports de framework proibidos em `src/domain`. O teste `test/unit/guards.test.ts` complementa o lint com verificações textuais (`Number(`, `toFixed(`, `Math.round(` etc., e testes desabilitados).
