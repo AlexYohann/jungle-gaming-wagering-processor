@@ -1,3 +1,4 @@
+import { IsolationLevel } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Repositories, UnitOfWork } from '../../application/ports/repositories';
 import type { Orm } from './mikroOrmConfig';
@@ -31,5 +32,11 @@ export class MikroOrmUnitOfWork implements UnitOfWork {
 
   read<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
     return work(repositoriesFor(this.orm.em.fork()));
+  }
+
+  snapshot<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
+    return this.orm.em
+      .fork()
+      .transactional((em) => work(repositoriesFor(em)), { isolationLevel: IsolationLevel.REPEATABLE_READ, readOnly: true });
   }
 }

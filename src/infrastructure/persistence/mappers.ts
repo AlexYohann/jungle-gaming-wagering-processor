@@ -79,7 +79,10 @@ export function toWagerTransaction(record: WagerTransactionRecord): WagerTransac
     status: enumValue(WagerTransactionStatus, record.status, 'transaction status'),
     referenceTransactionId: optional(record.referenceTransactionId),
     failureCode: record.failureCode === null ? undefined : enumValue(FailureCode, record.failureCode, 'failure code'),
-    resultBalance: record.resultBalance === null ? undefined : money(record.resultBalance, record.currency),
+    resultBalance:
+      record.resultBalance === null || record.resultCurrency === null
+        ? undefined
+        : money(record.resultBalance, record.resultCurrency),
     processedAt: optional(record.processedAt),
   });
 }
@@ -87,12 +90,16 @@ export function toWagerTransaction(record: WagerTransactionRecord): WagerTransac
 /** The mutable columns of a transaction (what an UPDATE may change). */
 export function transactionOutcomeColumns(
   transaction: WagerTransaction,
-): Pick<WagerTransactionRecord, 'status' | 'failureCode' | 'referenceTransactionId' | 'resultBalance' | 'processedAt'> {
+): Pick<
+  WagerTransactionRecord,
+  'status' | 'failureCode' | 'referenceTransactionId' | 'resultBalance' | 'resultCurrency' | 'processedAt'
+> {
   return {
     status: transaction.status,
     failureCode: transaction.failureCode ?? null,
     referenceTransactionId: transaction.referenceTransactionId ?? null,
     resultBalance: transaction.resultBalance?.amount ?? null,
+    resultCurrency: transaction.resultBalance?.currency ?? null,
     processedAt: transaction.processedAt ?? null,
   };
 }

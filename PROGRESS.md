@@ -25,7 +25,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 2 | Domínio + testes unitários | ✅ concluída |
 | 1 | Esqueleto + infra (Docker Compose, NestJS, MikroORM) | ✅ concluída |
 | 3 | Schema + persistência | ✅ concluída |
-| 4 | Use cases + HTTP | ⬜ |
+| 4 | Use cases + HTTP | ✅ concluída |
 | 5 | SQS consumer + inbox + DLQ + shutdown | ⬜ |
 | 6 | Outbox publisher + worker de PENDING_REFERENCE | ⬜ |
 | 7 | Testes de concorrência | ⬜ |
@@ -89,13 +89,24 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] Testes: `test/integration/schema-constraints.test.ts` (16: saldo negativo, wallet duplicada, ledger UPDATE/DELETE/TRUNCATE, ledger duplicado, aritmética/encadeamento, reversão dupla, enums, FK...) e `test/integration/repositories.test.ts` (12: round-trip, `FOR UPDATE` bloqueia a 2ª tx — provado via `pg_stat_activity`, wallets distintas não bloqueiam, version check, atomicidade, inbox duplicada concorrente, leases da outbox e de PENDING_REFERENCE)
 - [x] `bun run check:all` verde: **191 testes**
 
-### Fases 4–11
+### Fase 4 — Use cases + HTTP
+- [x] `ProcessWagerTransaction` (o mesmo use case para HTTP e SQS): inbox (SQS) → `FOR UPDATE` na wallet → idempotência (key + hash; external id com outra key = conflito) → resolução da referência → `settleWagerTransaction` → insert transação + ledger + wallet (version check) + outbox → inbox processada, tudo numa tx. Unique violation escapando → 1 retry (vira replay/conflito) — `src/application/ProcessWagerTransaction.ts`
+- [x] `CreateWallet` (OPENING + CREDIT + eventos na mesma tx), `ReconcileWallet` (snapshot REPEATABLE READ; divergência → log `error` + métrica, nunca corrige), `Queries` (cursor opaco base64url do `seq`) — `src/application/`
+- [x] Eventos por resultado (`outcomeEvents`), política de PENDING_REFERENCE (backoff/TTL) — `src/application/outcomeEvents.ts`, `PendingReferencePolicy.ts`
+- [x] Portas de telemetria + pino (JSON, redaction) + prom-client (`/metrics`) — `src/application/ports/telemetry.ts`, `src/infrastructure/observability/`
+- [x] HTTP: contrato zod compartilhado HTTP/SQS (`src/interfaces/contracts/`), controllers, filtro global de erros com mapeamento único (`errorMapping.ts`), correlation id (`X-Correlation-Id`), `AuthGuard` no-op + `ProviderIdentityPort` (`src/infrastructure/auth/auth.ts`)
+- [x] Config: `lock_timeout` (5s) e timeout de conexão no pool → esperas viram erro transitório (503), não requests pendurados
+- [x] Coluna `result_currency` (o saldo observado é da wallet, cuja moeda pode diferir na rejeição `CURRENCY_MISMATCH`)
+- [x] Testes: `test/integration/http-api.test.ts` (27, HTTP real): criação/duplicata/validação de wallet, replay com 200 e corpo original, conflito de payload e de external id, 400s de borda, 404 de wallet, todas as regras de BET/WIN/LOSS/REFUND/ROLLBACK e seus failure codes, PENDING_REFERENCE (202), PLAYER_WALLET_MISMATCH sem expor saldo, CURRENCY_MISMATCH, consultas, paginação do ledger, reconciliação consistente e divergente (forçada com `session_replication_role = replica`), banco fora → 503 + `Retry-After`, `/metrics`
+- [x] `bun run check:all` verde: **218 testes**; stack Docker reconstruída e testada com `curl` (201 → replay 200)
+
+### Fases 5–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
 - O cenário obrigatório 100 + 2×80 está provado só no domínio (serializado). A prova com paralelismo real fica para a Fase 7.
-- Logs ainda usam o logger padrão do Nest (texto). Logs JSON com pino ficam para a Fase 8.
+- Logs da aplicação já são JSON (pino). Os logs internos do Nest (bootstrap/rotas) ainda são texto; unificar na Fase 8.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Fase 4 — Use cases + HTTP.**
+**Fase 5 — SQS consumer + inbox + DLQ + shutdown.**

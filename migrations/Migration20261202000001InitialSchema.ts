@@ -45,6 +45,7 @@ export class Migration20261202000001InitialSchema extends Migration {
         status                             varchar(20)    not null,
         failure_code                       varchar(64),
         result_balance                     numeric(20, 2),
+        result_currency                    char(3),
         correlation_id                     varchar(255),
         created_at                         timestamptz    not null,
         processed_at                       timestamptz,
@@ -75,6 +76,9 @@ export class Migration20261202000001InitialSchema extends Migration {
         constraint wager_transactions_pending_reference_scheduled_chk
           check (status <> 'PENDING_REFERENCE' or next_retry_at is not null),
         constraint wager_transactions_result_balance_non_negative_chk check (result_balance >= 0),
+        -- the observed balance is the wallet's, whose currency may differ (CURRENCY_MISMATCH)
+        constraint wager_transactions_result_currency_chk
+          check ((result_balance is null) = (result_currency is null) and result_currency ~ '^[A-Z]{3}$'),
         constraint wager_transactions_retry_attempts_chk check (retry_attempts >= 0)
       )`);
     // A referenced transaction can be reversed (REFUND or ROLLBACK) at most once (DECISIONS-LOG D-002).

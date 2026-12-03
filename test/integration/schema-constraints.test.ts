@@ -48,13 +48,14 @@ async function insertTx(row: TxRow): Promise<string> {
   const id = row.id ?? newId();
   const externalId = row.externalId ?? `ext-${id}`;
   const status = row.status ?? 'PROCESSED';
+  const resultBalance = row.resultBalance === undefined ? (status === 'PROCESSED' ? '0.00' : null) : row.resultBalance;
   await sql(
     orm,
     `insert into wager_transactions
        (id, provider_id, external_transaction_id, idempotency_key, payload_hash, wallet_id, player_id,
         round_id, game_id, kind, amount, currency, reference_external_transaction_id, reference_transaction_id,
-        status, failure_code, result_balance, created_at, processed_at, next_retry_at)
-     values (?, ?, ?, ?, ?, ?, ?, 'round-1', 'game-1', ?, ?, ?, ?, ?, ?, ?, ?, now(), ?, ?)`,
+        status, failure_code, result_balance, result_currency, created_at, processed_at, next_retry_at)
+     values (?, ?, ?, ?, ?, ?, ?, 'round-1', 'game-1', ?, ?, ?, ?, ?, ?, ?, ?, ?, now(), ?, ?)`,
     [
       id,
       row.providerId ?? 'provider-a',
@@ -70,7 +71,8 @@ async function insertTx(row: TxRow): Promise<string> {
       row.referenceId ?? null,
       status,
       row.failureCode ?? null,
-      row.resultBalance === undefined ? (status === 'PROCESSED' ? '0.00' : null) : row.resultBalance,
+      resultBalance,
+      resultBalance === null ? null : 'BRL',
       row.processedAt === undefined ? (status === 'PROCESSED' ? new Date() : null) : row.processedAt,
       row.nextRetryAt ?? null,
     ],

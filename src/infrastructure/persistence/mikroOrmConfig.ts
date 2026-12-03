@@ -23,6 +23,12 @@ export function createOrmOptions(db: DatabaseConfig, overrides: OrmOverrides = {
     user: db.user,
     password: db.password,
     pool: { min: 0, max: db.poolMax },
+    // Passed to the pg Pool: bounded waits, so a hot wallet or a dead database surfaces as a
+    // transient error (55P03 / connection timeout) instead of a request that hangs forever.
+    driverOptions: {
+      connectionTimeoutMillis: db.connectTimeoutMs,
+      options: `-c lock_timeout=${db.lockTimeoutMs}`,
+    },
     // Entity schemas are registered explicitly (no folder discovery, no ts-morph).
     entities: ENTITY_SCHEMAS,
     discovery: { warnWhenNoEntities: false },

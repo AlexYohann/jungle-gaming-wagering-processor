@@ -130,3 +130,15 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 - `correlation_id` é guardado na transação para que eventos emitidos depois (worker de PENDING_REFERENCE) mantenham a correlação.
 - Consequência para testes: como o ledger não aceita `DELETE/TRUNCATE`, os testes não limpam tabelas; cada teste usa ids novos (UUIDv7). Reset completo = `migrate:reset` + `migrate:up` (DROP TABLE).
 - Escritas pelos repositórios usam `em.insert`/`em.nativeUpdate` explícitos (sem change tracking do Unit of Work). O identity map é desligado nas leituras (`disableIdentityMap`) para que o lock `FOR UPDATE` sempre leia a linha atual.
+
+## D-022 — Mapeamento HTTP e corpo das respostas (Fase 4)
+
+- Resultado de transação: `PROCESSED` 201 (replay 200), `PENDING_REFERENCE` 202, `REJECTED`/`FAILED` 422 com `failureCode` e `error {code, message, retryable}`, mais `transactionId`, `status`, `balance` (snapshot ou `null`) e `idempotentReplay`.
+- Erros: corpo `{ error: { code, message, retryable }, transactionId? }`. 400 `INVALID_PAYLOAD` (inclui header `Idempotency-Key` ausente, `kind` desconhecido/`OPENING`, número no lugar de string) ou `REFERENCE_REQUIRED`; 404 `WALLET_NOT_FOUND`/`TRANSACTION_NOT_FOUND`; 409 `IDEMPOTENCY_CONFLICT` (com o `transactionId` existente) e `WALLET_ALREADY_EXISTS`; 503 `SERVICE_UNAVAILABLE` + `Retry-After: 1` para erro transitório (Postgres fora, `lock_timeout`, deadlock, serialização); 500 `INTERNAL_ERROR` só para o inesperado.
+- Ids de rota malformados (não UUID) → 400, não 404 (evita erro 22P02 do Postgres e diferencia "id inválido" de "não existe").
+- Campos desconhecidos no corpo são ignorados (zod `object`, não `strict`): não entram no hash e não mudam o resultado.
+- `X-Correlation-Id` aceito se bem formado (`[A-Za-z0-9._:-]{1,128}`), senão gerado; devolvido no response e gravado na transação.
+
+## D-023 — Wallet inexistente via SQS
+
+- Mesma regra do HTTP (D-008): nada é persistido além do registro de inbox (marcado como processado), log `warn` + métrica, e a mensagem recebe ack. Reenviar a mesma mensagem (mesmo `messageId`) devolve o mesmo resultado; o provedor precisa reenviar com outro `messageId` depois de criar a wallet.

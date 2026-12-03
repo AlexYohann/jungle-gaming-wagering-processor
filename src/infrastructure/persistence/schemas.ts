@@ -51,6 +51,7 @@ export interface WagerTransactionRecord {
   status: string;
   failureCode: string | null;
   resultBalance: string | null;
+  resultCurrency: string | null;
   correlationId: string | null;
   createdAt: Date;
   processedAt: Date | null;
@@ -80,6 +81,7 @@ export const WagerTransactionSchema = new EntitySchema<WagerTransactionRecord>({
     status: { type: 'string' },
     failureCode: { type: 'string', nullable: true },
     resultBalance: { ...money, nullable: true },
+    resultCurrency: { type: 'string', length: 3, nullable: true },
     correlationId: { type: 'string', nullable: true },
     createdAt: { type: 'datetime' },
     processedAt: { type: 'datetime', nullable: true },

@@ -130,4 +130,6 @@ export interface UnitOfWork {
   transactional<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
   /** Repositories for reads outside a transaction (fresh fork per call). */
   read<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
+  /** Read-only REPEATABLE READ transaction: every read sees the same snapshot, writers are not blocked. */
+  snapshot<T>(work: (repositories: Repositories) => Promise<T>): Promise<T>;
 }

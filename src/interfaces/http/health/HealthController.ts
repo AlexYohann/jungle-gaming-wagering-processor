@@ -1,5 +1,7 @@
-import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, Inject, Res } from '@nestjs/common';
+import { Public } from '../../../infrastructure/auth/auth';
 import { type ReadinessReport, ReadinessService } from '../../../infrastructure/observability/ReadinessService';
+import type { HttpResponse } from '../httpTypes';
 
 interface ReadyBody {
   readonly status: 'ok' | 'unavailable';
@@ -7,6 +9,7 @@ interface ReadyBody {
 }
 
 /** Liveness and readiness probes. Public: never behind authentication. */
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(@Inject(ReadinessService) private readonly readiness: ReadinessService) {}
@@ -19,11 +22,11 @@ export class HealthController {
 
   /** PostgreSQL and SQS are reachable: 200, otherwise 503 with the failing dependency. */
   @Get('ready')
-  async ready(): Promise<ReadyBody> {
+  async ready(@Res({ passthrough: true }) response: HttpResponse): Promise<ReadyBody> {
     const report = await this.readiness.check();
     if (!report.ready) {
-      const body: ReadyBody = { status: 'unavailable', checks: report.checks };
-      throw new ServiceUnavailableException(body);
+      response.status(503);
+      return { status: 'unavailable', checks: report.checks };
     }
     return { status: 'ok', checks: report.checks };
   }
