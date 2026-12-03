@@ -101,3 +101,24 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 - `typescript-eslint` 8.x aceita TypeScript `<6.1`; o `bun add typescript` trouxe a 7.x. TypeScript fixado em `~6.0`.
 - Config do ESLint em `eslint.config.mjs`: a versão `.ts` exigiria a dependência extra `jiti` só para carregar a config.
 - Regras: `strictTypeChecked` do typescript-eslint, `no-explicit-any`, `no-floating-promises`, `parseFloat`/`parseInt` proibidos como globais e imports de framework proibidos em `src/domain`. O teste `test/unit/guards.test.ts` complementa o lint com verificações textuais (`Number(`, `toFixed(`, `Math.round(` etc., e testes desabilitados).
+
+## D-018 — MiniStack no lugar do LocalStack (desvio do `CLAUDE.md`)
+
+- **Data:** 2026-12-02
+- **Contexto:** desde a versão 2026.03, a imagem `localstack/localstack` só sobe com auth token (conta LocalStack). Para rodar o `docker compose up`, o avaliador precisaria criar uma conta e configurar um token.
+- **Decisão (do usuário):** usar **MiniStack** (`ministackorg/ministack:1.5.46`, MIT, sem token), que o DESAFIO §4 aceita explicitamente ("LocalStack **ou MiniStack**"). Mesma porta (4566) e mesma API, então o código só conhece um endpoint SQS genérico.
+- **Verificação de fidelidade:** `test/integration/sqs.test.ts` prova o que as Fases 5 e 6 usam: fila FIFO, deduplicação por `MessageDeduplicationId`, mensagem recebida fica invisível, `ChangeMessageVisibility 0` devolve na hora, `ApproximateReceiveCount`, redrive para a DLQ após `maxReceiveCount` e bloqueio do grupo FIFO enquanto há mensagem em voo.
+- **Consequência:** onde os documentos dizem "LocalStack", leia "emulador SQS (MiniStack)". O estado das filas sobrevive a `stop`/`start` do container. Se o container for recriado, o serviço `init` recria as filas.
+
+## D-019 — MikroORM 7 sob Bun: entidades e migrations explícitas, migrator programático
+
+- **Versões:** MikroORM 7.2 (`@mikro-orm/postgresql`, driver `pg`), NestJS 12.6, zod 4.
+- **Entidades:** lista explícita de `EntitySchema` em `src/infrastructure/persistence/mikroOrmConfig.ts`, sem discovery por pasta e sem ts-morph. Verificado no spike: `EntitySchema` + `em.fork()` + `em.transactional` + `LockMode.PESSIMISTIC_WRITE` funcionam sob Bun, e `numeric(20,2)` volta como **string** (nunca `number`).
+- **Migrations:** registradas explicitamente em `migrations/index.ts` (`migrationsList`), executadas por `src/infrastructure/persistence/migrate.ts` (`up | down | reset | status`) chamando o migrator via API, não a CLI do MikroORM. `transactional` + `allOrNothing`: um lote que falha não deixa rastro (há teste). Snapshots de schema desligados: as migrations são SQL escrito à mão (constraints, triggers, índices parciais) e o snapshot só gravaria arquivos no container.
+- **Conexão preguiçosa:** no v7, `MikroORM.init` não conecta. A API sobe mesmo com o banco fora do ar, e o `/health/ready` reporta a falha (liveness ≠ readiness).
+- **Injeção no Nest:** sem `@mikro-orm/nestjs`. O ORM é um provider com token `ORM` (`src/infrastructure/tokens.ts`), fechado em `onApplicationShutdown`. Os `@Inject` são explícitos, sem depender de metadata de decorators.
+
+## D-020 — Ambiente de desenvolvimento: WSL2
+
+- O projeto fica em `/home/areq/desafio` (WSL2/Ubuntu), e o Docker roda nativo no WSL. Comandos (`bun`, `git`, `docker`) devem rodar **dentro** do WSL. No Windows, o git recusa o repositório por "dubious ownership", e o `bun` do Windows não roda em caminho UNC (o hook local de testes falha por isso; não é problema do projeto).
+- Testes de integração usam o banco `wagering_test` (criado por `docker/postgres/init/01-test-db.sql`), separado do `wagering` usado pelos containers.

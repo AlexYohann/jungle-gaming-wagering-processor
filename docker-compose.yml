@@ -1,0 +1,96 @@
+name: wagering
+
+# Shared settings for every process built from this repository (api, worker, init).
+x-app: &app
+  build: .
+  image: wagering-processor:local
+  environment: &app-env
+    DB_HOST: postgres
+    DB_PORT: "5432"
+    DB_NAME: wagering
+    DB_USER: wagering
+    DB_PASSWORD: wagering
+    SQS_ENDPOINT: http://sqs:4566
+    AWS_REGION: us-east-1
+    AWS_ACCESS_KEY_ID: test
+    AWS_SECRET_ACCESS_KEY: test
+    WAGER_QUEUE_NAME: wager-transactions.fifo
+    WAGER_DLQ_NAME: wager-transactions-dlq.fifo
+    WALLET_EVENTS_QUEUE_NAME: wallet-events.fifo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: wagering
+      POSTGRES_PASSWORD: wagering
+      POSTGRES_DB: wagering
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wagering -d wagering"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # SQS emulator. MiniStack instead of LocalStack: see docs/DECISIONS-LOG.md (D-018).
+  sqs:
+    image: ministackorg/ministack:1.5.46
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:4566/_ministack/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: applies migrations and creates the queues, then exits.
+  init:
+    <<: *app
+    command: ["sh", "-c", "bun run migrate:up && bun run queues:create"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sqs:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    command: ["bun", "src/main.api.ts"]
+    environment:
+      <<: *app-env
+      PORT: "3000"
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:3000/health/live'); process.exit(r.ok ? 0 : 1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["bun", "src/main.worker.ts"]
+    environment:
+      <<: *app-env
+      WORKER_HTTP_PORT: "3001"
+    deploy:
+      replicas: 3
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r = await fetch('http://localhost:3001/health/live'); process.exit(r.ok ? 0 : 1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

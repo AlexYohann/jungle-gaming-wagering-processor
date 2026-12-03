@@ -2,16 +2,20 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
-## ⚠️ Ordem de execução alterada (2026-12-02)
+## Ordem de execução
 
-O Docker ainda **não está disponível** no ambiente. Por pedido do usuário, a ordem passou a ser:
+Fase 0 → Fase 2 → Fase 1 → 3 → … → 11. A Fase 2 veio antes da 1 porque o Docker ainda não estava disponível (D-001). Desde 2026-12-02 o projeto roda no WSL2 com Docker (D-020).
 
-1. **Fase 0** — plano
-2. **Fase 2** — domínio + testes unitários (apenas Bun, sem PostgreSQL/SQS)
-3. **⏸ PARADA — não iniciar a Fase 1 até o usuário avisar** que o Docker está disponível
-4. Fase 1 → Fase 3 → Fase 4 → … → Fase 11
+## Como rodar (dentro do WSL)
 
-A Fase 2 antecipa só o tooling mínimo (`package.json`, `tsconfig.json`, ESLint, `bun test`). NestJS, MikroORM, migrations e Docker Compose ficam na Fase 1. Detalhes em `docs/DECISIONS-LOG.md` (D-001).
+```bash
+bun install
+bun run check                 # lint + typecheck + testes unitários (sem Docker)
+bun run infra:up              # Postgres + MiniStack + filas
+bun run test:integration      # integração contra Postgres e MiniStack reais
+bun run check:all             # tudo
+docker compose up -d --build --wait   # stack completa: init (migrations + filas), api :3000, worker x3
+```
 
 ## Status das fases
 
@@ -19,7 +23,7 @@ A Fase 2 antecipa só o tooling mínimo (`package.json`, `tsconfig.json`, ESLint
 |---|---|---|
 | 0 | Plano, ambiguidades, decisões | ✅ concluída |
 | 2 | Domínio + testes unitários | ✅ concluída |
-| 1 | Esqueleto + infra (Docker Compose, NestJS, MikroORM) | ⏸ **bloqueada — aguardando aviso do usuário** |
+| 1 | Esqueleto + infra (Docker Compose, NestJS, MikroORM) | ✅ concluída |
 | 3 | Schema + persistência | ⬜ |
 | 4 | Use cases + HTTP | ⬜ |
 | 5 | SQS consumer + inbox + DLQ + shutdown | ⬜ |
@@ -59,21 +63,29 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 | Idempotency key com payload divergente | `test/unit/payload-hash.test.ts` |
 | Transições terminais | `test/unit/wager-transaction.test.ts` |
 
-### Fase 1 — Esqueleto + infra (bloqueada)
-- [ ] NestJS + MikroORM (entidades explícitas, sem discovery por folder) rodando sob Bun
-- [ ] Docker Compose: Postgres 16, LocalStack + script de filas, `api`, `worker` ×3
-- [ ] Health checks
-- [ ] Migrations `up` e `down` sob Bun
+### Fase 1 — Esqueleto + infra
+- [x] Spike de compatibilidade: MikroORM 7.2 sob Bun (`EntitySchema`, `em.fork`, `PESSIMISTIC_WRITE`, migrator com `migrationsList`) e fidelidade SQS do MiniStack. Sem bloqueios (D-018, D-019)
+- [x] Config validada por zod no boot — `src/infrastructure/config/env.ts`
+- [x] MikroORM com entidades e migrations explícitas, CLI de migrations `up | down | reset | status` — `src/infrastructure/persistence/`, `migrations/index.ts`
+- [x] Criação idempotente das filas FIFO (`wager-transactions.fifo` → redrive `maxReceiveCount=5` → `wager-transactions-dlq.fifo`; `wallet-events.fifo`) — `src/infrastructure/messaging/queueSetup.ts`, `scripts/create-queues.ts`
+- [x] NestJS: `ApiModule`/`WorkerModule`, `InfrastructureModule` (ORM, SQSClient, fechamento no shutdown), `enableShutdownHooks` — `src/bootstrap/modules.ts`, `src/main.api.ts`, `src/main.worker.ts`
+- [x] Health: `/health/live` e `/health/ready` (`SELECT 1` + `GetQueueAttributes`, timeout por probe; 503 nomeando a dependência) — `src/interfaces/http/health/HealthController.ts`, `src/infrastructure/observability/ReadinessService.ts`
+- [x] Docker Compose: `postgres` 16, `sqs` (MiniStack), `init` one-shot (migrations + filas), `api` :3000, `worker` ×3 (`deploy.replicas: 3`), todos com healthcheck — `docker-compose.yml`, `Dockerfile`
+- [x] Testes de integração (Postgres e MiniStack reais, sem mock e sem skip; falham com mensagem clara se a infra estiver fora) — `test/integration/`:
+  - `migrations.test.ts`: `up` em ordem, `down` de um passo, `reset`, reaplicação, migration quebrada revertida atomicamente, lista de produção sobe e desce
+  - `sqs.test.ts`: topologia das filas + dedup, visibilidade, `ChangeMessageVisibility 0`, redrive para a DLQ e bloqueio do grupo FIFO
+  - `health.test.ts`: 200 com tudo de pé, 503 com Postgres fora, 503 com SQS fora, 503 com fila inexistente, health do worker
+- [x] `bun run check:all` verde: lint + typecheck + **163 testes** (147 unitários + 16 de integração)
+- [x] Verificação manual da stack (`docker compose down -v && up -d --build --wait`): `init` termina com código 0; `api` e 3 `worker` healthy; `ready` responde 503 com `postgres` ou `sqs` parado e volta a 200; `migrate:down`/`up` funcionam no container; `docker compose stop api` encerra em ~0,5 s com código 0 (SIGTERM tratado)
 
 ### Fases 3–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
-- Nada que dependa de PostgreSQL ou SQS foi verificado ainda (Docker indisponível). O cenário obrigatório 100 + 2×80 está provado só no domínio (serializado); a prova com paralelismo real fica para a Fase 7.
-- Compatibilidade MikroORM + Bun (migrations `up`/`down`) ainda não verificada — primeiro item da Fase 1.
-- Um hook local roda `bun test` após cada edição de arquivo; ele falha enquanto não houver testes no filtro e não faz parte do projeto.
+- O cenário obrigatório 100 + 2×80 está provado só no domínio (serializado). A prova com paralelismo real fica para a Fase 7.
+- Ainda não há schema (Fase 3): a lista de migrations de produção está vazia, e o teste de migrations usa migrations de fixture com tabela de controle própria.
+- Logs ainda usam o logger padrão do Nest (texto). Logs JSON com pino ficam para a Fase 8.
+- O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Aguardar o aviso do usuário** de que o Docker está disponível para iniciar a Fase 1.
-
-2026-12-02: o usuário vai reiniciar o PC para habilitar a virtualização (pré-requisito do Docker). Na retomada, confirmar com `docker version` e `docker compose version` antes de começar a Fase 1, e ainda esperar o aviso explícito do usuário.
+**Fase 3 — Schema + persistência:** migrations com todas as constraints do `CLAUDE.md` §4, `EntitySchema` + mappers (`rehydrate`) + repositórios, e testes de integração provando que as constraints rejeitam violações.

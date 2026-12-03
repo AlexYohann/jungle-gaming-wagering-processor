@@ -7,8 +7,19 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:unit": "bun test test/unit",
-    "test": "bun test test/unit",
-    "check": "bun run lint && bun run typecheck && bun run test:unit"
+    "test:integration": "bun test test/integration",
+    "test": "bun test test/unit test/integration",
+    "check": "bun run lint && bun run typecheck && bun run test:unit",
+    "check:all": "bun run lint && bun run typecheck && bun run test",
+    "infra:up": "docker compose up -d --wait postgres sqs && bun run queues:create",
+    "infra:down": "docker compose down -v",
+    "migrate:up": "bun src/infrastructure/persistence/migrate.ts up",
+    "migrate:down": "bun src/infrastructure/persistence/migrate.ts down",
+    "migrate:reset": "bun src/infrastructure/persistence/migrate.ts reset",
+    "migrate:status": "bun src/infrastructure/persistence/migrate.ts status",
+    "queues:create": "bun scripts/create-queues.ts",
+    "start:api": "bun src/main.api.ts",
+    "start:worker": "bun src/main.worker.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -16,5 +27,17 @@
     "eslint": "^10.16.0",
     "typescript": "~6.0.0",
     "typescript-eslint": "^8.74.0"
+  },
+  "dependencies": {
+    "@aws-sdk/client-sqs": "^3.1184.0",
+    "@mikro-orm/core": "^7.2.13",
+    "@mikro-orm/migrations": "^7.2.13",
+    "@mikro-orm/postgresql": "^7.2.13",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
   }
 }
