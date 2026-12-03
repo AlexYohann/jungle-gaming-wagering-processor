@@ -16,7 +16,7 @@
 - **D-012** `FAILED` só é usado pelo worker de PENDING_REFERENCE quando o reprocessamento falha de forma não transitória.
 - **D-025** ordem de eventos por wallet é best effort entre publishers concorrentes (consumidor usa `eventId` + `walletVersion`).
 - A migration inicial foi editada no lugar para adicionar `result_currency` (ainda não estava publicada). Se algum banco local tiver a versão antiga: `bun run migrate:reset && bun run migrate:up` (ou `docker compose down -v`).
-- Com `enableShutdownHooks`, o processo termina com 143 depois do close gracioso (o Nest re-emite o SIGTERM), não com 0.
+- ~~Com `enableShutdownHooks`, o processo termina com 143~~ → corrigido: `enableShutdownHooks(['SIGTERM','SIGINT'], { useProcessExit: true })` em `src/bootstrap/startNestProcess.ts`; API e worker saem com 0 após o close gracioso (`test/integration/worker-shutdown.test.ts`).
 
 **Próximo passo:** Fase 8 (observabilidade). Já existe: logs JSON (pino) com `correlationId`/`messageId`/`transactionId`/`walletId`/`providerId`, `/metrics` com transações por status, duplicatas, conflitos de idempotência, retries, DLQ, outbox lag, latência, espera do lock. Falta: ligar `wagering_lock_conflicts_total` aos casos de `lock_timeout`/deadlock/version conflict (hoje só conta `unique_race`), passar os logs internos do Nest para JSON, revisar campos de log. Depois: Fases 9 (README/ARCHITECTURE), 10 (revisão final com `docker compose down -v && up`) e 11 (DEFESA.md).
 
@@ -158,8 +158,7 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
-- Logs da aplicação já são JSON (pino). Os logs internos do Nest (bootstrap/rotas) ainda são texto; unificar na Fase 8.
-- Com `enableShutdownHooks`, o Nest fecha a aplicação e depois re-emite o sinal: o processo termina com 143 (SIGTERM) após o close gracioso, não com 0. O teste aceita 0/143 e exige o log `worker stopped`.
+- ~~Logs internos do Nest em texto~~ → corrigido: `PinoNestLogger` (`src/infrastructure/observability/logger.ts`); o teste de shutdown exige zero linhas não-JSON.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo

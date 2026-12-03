@@ -3,7 +3,7 @@ import { createSqsClient } from '../../src/infrastructure/messaging/sqsClient';
 import type { Orm } from '../../src/infrastructure/persistence/mikroOrmConfig';
 import { assertLedgerInvariant, migratedOrm, seedWallet, sql } from '../helpers/database';
 import { integrationConfig, requireInfra } from '../helpers/integrationEnv';
-import { spawnWorker, workerStarted } from '../helpers/processes';
+import { spawnApi, spawnWorker, workerStarted } from '../helpers/processes';
 import { createTestQueues, envelope, receiveAll, sendEnvelope, wagerData } from '../helpers/sqs';
 import { waitFor } from '../helpers/waitFor';
 
@@ -75,9 +75,13 @@ describe('worker SIGTERM', () => {
       releaseLock();
       await holder;
 
-      // Nest closes the app and then re-raises the signal: 143 = terminated by SIGTERM after a graceful close.
-      expect([0, 143]).toContain(await worker.proc.exited);
+      // graceful close, then a clean exit (not 143 = killed by the re-raised SIGTERM)
+      expect(await worker.proc.exited).toBe(0);
+      expect(worker.proc.signalCode).toBeNull();
       expect(worker.logs.some((line) => line.msg === 'worker stopped')).toBe(true);
+      // Nest's own logs are JSON too: no plain-text output at all
+      expect(worker.logs.some((line) => line.component === 'nest' && line.context === 'NestApplication')).toBe(true);
+      expect(worker.raw).toEqual([]);
       expect(worker.logs.some((line) => line.msg === 'released unstarted messages on shutdown' && line.count === 1)).toBe(true);
 
       // the in-flight message was committed (and acked); the second one was not processed...
@@ -91,4 +95,11 @@ describe('worker SIGTERM', () => {
       await worker.stop('SIGKILL');
     }
   }, 60_000);
+
+  test('the API process exits 0 on SIGTERM after a graceful close', async () => {
+    const api = await spawnApi();
+    expect((await fetch(`${api.baseUrl}/health/live`)).status).toBe(200);
+    expect(await api.stop('SIGTERM')).toBe(0);
+    expect(api.proc.signalCode).toBeNull();
+  }, 30_000);
 });
