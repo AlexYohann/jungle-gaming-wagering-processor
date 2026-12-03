@@ -122,3 +122,11 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 
 - O projeto fica em `/home/areq/desafio` (WSL2/Ubuntu), e o Docker roda nativo no WSL. Comandos (`bun`, `git`, `docker`) devem rodar **dentro** do WSL. No Windows, o git recusa o repositório por "dubious ownership", e o `bun` do Windows não roda em caminho UNC (o hook local de testes falha por isso; não é problema do projeto).
 - Testes de integração usam o banco `wagering_test` (criado por `docker/postgres/init/01-test-db.sql`), separado do `wagering` usado pelos containers.
+
+## D-021 — Garantias extras no schema (Fase 3)
+
+- Além do `CLAUDE.md` §4, o schema também garante: (a) `failure_code` presente **sse** status `REJECTED`/`FAILED`; `PROCESSED` exige `processed_at` e `result_balance`; `PENDING_REFERENCE` exige `next_retry_at`; (b) encadeamento do ledger por trigger `BEFORE INSERT` (o `balance_before` de um lançamento é o `balance_after` do anterior da mesma wallet, 0 no primeiro; moeda igual à da wallet); (c) trigger de constraint `DEFERRABLE INITIALLY DEFERRED` em `wallets`: no commit, `balance` precisa ser igual ao `balance_after` do último lançamento (0 se não houver). Com (b)+(c)+CHECK aritmético, `balance = Σ CREDIT − Σ DEBIT` é garantido pelo banco, não só pelo código. (d) `TRUNCATE` do ledger também é bloqueado.
+- Custo: duas leituras indexadas `(wallet_id, seq)` por escrita. Aceitável; a escrita já está serializada pelo lock da wallet.
+- `correlation_id` é guardado na transação para que eventos emitidos depois (worker de PENDING_REFERENCE) mantenham a correlação.
+- Consequência para testes: como o ledger não aceita `DELETE/TRUNCATE`, os testes não limpam tabelas; cada teste usa ids novos (UUIDv7). Reset completo = `migrate:reset` + `migrate:up` (DROP TABLE).
+- Escritas pelos repositórios usam `em.insert`/`em.nativeUpdate` explícitos (sem change tracking do Unit of Work). O identity map é desligado nas leituras (`disableIdentityMap`) para que o lock `FOR UPDATE` sempre leia a linha atual.

@@ -24,7 +24,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 0 | Plano, ambiguidades, decisões | ✅ concluída |
 | 2 | Domínio + testes unitários | ✅ concluída |
 | 1 | Esqueleto + infra (Docker Compose, NestJS, MikroORM) | ✅ concluída |
-| 3 | Schema + persistência | ⬜ |
+| 3 | Schema + persistência | ✅ concluída |
 | 4 | Use cases + HTTP | ⬜ |
 | 5 | SQS consumer + inbox + DLQ + shutdown | ⬜ |
 | 6 | Outbox publisher + worker de PENDING_REFERENCE | ⬜ |
@@ -78,14 +78,24 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] `bun run check:all` verde: lint + typecheck + **163 testes** (147 unitários + 16 de integração)
 - [x] Verificação manual da stack (`docker compose down -v && up -d --build --wait`): `init` termina com código 0; `api` e 3 `worker` healthy; `ready` responde 503 com `postgres` ou `sqs` parado e volta a 200; `migrate:down`/`up` funcionam no container; `docker compose stop api` encerra em ~0,5 s com código 0 (SIGTERM tratado)
 
-### Fases 3–11
+### Fase 3 — Schema + persistência
+- [x] Migration `migrations/Migration20261202000001InitialSchema.ts` (up/down testados): `wallets`, `wager_transactions`, `wallet_ledger_entries`, `inbox_messages`, `outbox_messages` com todas as constraints do `CLAUDE.md` §4
+- [x] Garantias extras no schema (D-021): coerência status ↔ `failure_code`/`processed_at`/`result_balance`; `PENDING_REFERENCE` exige `next_retry_at`; FK da wallet; **encadeamento do ledger** (trigger: `balance_before` = `balance_after` do lançamento anterior; moeda = moeda da wallet); **trigger de constraint diferida** que exige `wallets.balance` = último `balance_after` no commit (toda alteração de saldo tem lançamento); ledger bloqueia `UPDATE`, `DELETE` e `TRUNCATE`
+- [x] `EntitySchema` explícitos + mappers (único ponto que chama `rehydrate`) — `src/infrastructure/persistence/schemas.ts`, `mappers.ts`
+- [x] Portas de repositório e `UnitOfWork` — `src/application/ports/repositories.ts`; implementações MikroORM (`em.fork()` por unidade de trabalho, `insert`/`nativeUpdate` explícitos, `FOR UPDATE`, `ON CONFLICT DO NOTHING`, claims com `FOR UPDATE SKIP LOCKED` + lease `locked_until`) — `src/infrastructure/persistence/repositories/`, `MikroOrmUnitOfWork.ts`
+- [x] Classificação de erros do Postgres por SQLSTATE (unique, transitórios) — `src/infrastructure/persistence/pgErrors.ts`
+- [x] `SystemClock`, `UuidV7Generator` — `src/infrastructure/system/`
+- [x] Helper `assertLedgerInvariant()` (saldo = Σ CREDIT − Σ DEBIT = último `balance_after`; `version` coerente) rodando no fim de cada suíte de integração — `test/helpers/database.ts`
+- [x] Testes: `test/integration/schema-constraints.test.ts` (16: saldo negativo, wallet duplicada, ledger UPDATE/DELETE/TRUNCATE, ledger duplicado, aritmética/encadeamento, reversão dupla, enums, FK...) e `test/integration/repositories.test.ts` (12: round-trip, `FOR UPDATE` bloqueia a 2ª tx — provado via `pg_stat_activity`, wallets distintas não bloqueiam, version check, atomicidade, inbox duplicada concorrente, leases da outbox e de PENDING_REFERENCE)
+- [x] `bun run check:all` verde: **191 testes**
+
+### Fases 4–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
 - O cenário obrigatório 100 + 2×80 está provado só no domínio (serializado). A prova com paralelismo real fica para a Fase 7.
-- Ainda não há schema (Fase 3): a lista de migrations de produção está vazia, e o teste de migrations usa migrations de fixture com tabela de controle própria.
 - Logs ainda usam o logger padrão do Nest (texto). Logs JSON com pino ficam para a Fase 8.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Fase 3 — Schema + persistência:** migrations com todas as constraints do `CLAUDE.md` §4, `EntitySchema` + mappers (`rehydrate`) + repositórios, e testes de integração provando que as constraints rejeitam violações.
+**Fase 4 — Use cases + HTTP.**

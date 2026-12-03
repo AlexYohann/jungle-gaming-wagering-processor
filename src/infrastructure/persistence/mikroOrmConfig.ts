@@ -2,6 +2,7 @@ import type { MigrationObject, MikroORM } from '@mikro-orm/core';
 import { Migrator } from '@mikro-orm/migrations';
 import { MikroORM as PostgreSqlMikroORM, type PostgreSqlDriver, defineConfig, type Options } from '@mikro-orm/postgresql';
 import { migrationsList } from '../../../migrations/index';
+import { ENTITY_SCHEMAS } from './schemas';
 import type { DatabaseConfig } from '../config/env';
 
 /** The ORM bound to the PostgreSQL driver (what `MikroORM.init` returns). */
@@ -22,8 +23,8 @@ export function createOrmOptions(db: DatabaseConfig, overrides: OrmOverrides = {
     user: db.user,
     password: db.password,
     pool: { min: 0, max: db.poolMax },
-    // Entity schemas are registered explicitly (no folder discovery, no ts-morph). Added in Phase 3.
-    entities: [],
+    // Entity schemas are registered explicitly (no folder discovery, no ts-morph).
+    entities: ENTITY_SCHEMAS,
     discovery: { warnWhenNoEntities: false },
     // Configuration comes from src/infrastructure/config/env.ts only, never from MIKRO_ORM_* variables.
     preferEnvVars: false,
