@@ -144,8 +144,9 @@ curl -s localhost:3000/metrics | grep ^wagering_
 
 ```bash
 bun scripts/send-wager-message.ts $WALLET $PLAYER BET 10.00
-MESSAGE_ID=msg-fixo bun scripts/send-wager-message.ts $WALLET $PLAYER BET 10.00   # reenviar com o mesmo
-MESSAGE_ID=msg-fixo bun scripts/send-wager-message.ts $WALLET $PLAYER BET 10.00   # messageId → inbox deduplica
+# reenviar a MESMA mensagem (mesmo messageId e mesma operação): a inbox deduplica, um único débito
+MESSAGE_ID=msg-$RUN EXTERNAL_ID=$RUN-sqs bun scripts/send-wager-message.ts $WALLET $PLAYER BET 10.00
+MESSAGE_ID=msg-$RUN EXTERNAL_ID=$RUN-sqs bun scripts/send-wager-message.ts $WALLET $PLAYER BET 10.00
 docker compose logs worker | grep '"wager transaction'
 ```
 

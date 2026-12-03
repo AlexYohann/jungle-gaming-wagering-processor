@@ -2,13 +2,27 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
-## 🟡 Resumo da sessão autônoma 2 (2026-12-03, em andamento)
+## 🟢 Resumo da sessão autônoma 2 (2026-12-03)
 
-**Feito nesta sessão:** (1) shutdown gracioso sai com código 0 (API e worker; teste atualizado); (2) Fase 8 concluída (métricas de lock timeout/deadlock/serialização/version conflict, logs do Nest em JSON, `test/integration/observability.test.ts`); (3) Fase 9 concluída (`README.md`, `ARCHITECTURE.md`, `scripts/send-wager-message.ts`). `bun run check:all` verde: 258 testes.
+**Feito:** todas as fases (0–11) concluídas.
+1. Shutdown gracioso por SIGTERM sai com **código 0** (API e worker), com teste.
+2. **Fase 8:** `wagering_lock_conflicts_total` conta `lock_timeout`/`deadlock`/`serialization`/`version_conflict` (classificação única no `MikroOrmUnitOfWork`); logs internos do Nest em JSON; `test/integration/observability.test.ts`.
+3. **Fase 9:** `README.md` e `ARCHITECTURE.md` completos; `scripts/send-wager-message.ts` para demo via SQS.
+4. **Fase 10:** 4 revisores independentes e somente leitura. **Nenhuma falha eliminatória** (8/8 PASS nos quatro). Corrigidos 5 IMPORTANTES (worker morria se a DLQ falhasse; UUID maiúsculo dava 500 / rejeição errada; 3 lacunas de teste: atomicidade ponta a ponta + "nada publicado antes do commit", eventos realmente entregues no teste 8, lock global depois do lock da wallet) e 6 MENORES. Cada correção tem teste que falha sem ela. Detalhes, descartes e motivos na seção da Fase 10.
+5. **Fase 11:** `docs/DEFESA.md`; roteiro de demo executado contra a stack.
 
-**Em andamento:** Fase 10 — 4 revisores independentes (somente leitura) lançados: (a) correção financeira/schema, (b) concorrência/idempotência, (c) mensageria/falhas, (d) qualidade dos testes. Se a sessão for interrompida aqui, relançar os revisores (prompts descritos na seção da Fase 10) e seguir.
+**Suíte:** `docker compose down -v && up` + `bun run check:all` verde: **266 testes** (155 unitários, 101 integração, 10 concorrência); concorrência rodada mais 2× sem falha.
 
-**Próximo passo:** verificar cada achado, corrigir ELIMINATÓRIOS/IMPORTANTES, rodar a suíte do zero (`docker compose down -v && up`), registrar achados aqui; depois Fase 11 (`docs/DEFESA.md`).
+**Quebrado:** nada conhecido.
+
+**Para você revisar:**
+- **D-026** UUIDs normalizados para minúsculas na borda (o hash trata `ABC…` e `abc…` como o mesmo payload).
+- **D-027** decisões da revisão: ordem de eventos por wallet é *best effort* mesmo com um publisher (doc corrigida, código não mudou); chave já usada + wallet inexistente → 409; resto do grupo FIFO devolvido depois de um retry; DLQ inacessível → retry; nova migration `Migration20261203000001LedgerCommitChecks` (não editei a inicial); `restart: unless-stopped` no compose.
+- Achados MENORES deixados como limitação documentada (ARCHITECTURE §19): `messageId` reutilizado pelo produtor para outra operação é tratado como duplicata (log diz "wallet inexistente"); overflow ≥ 10^18 dá 500; triggers desligáveis por superusuário; sem timeout de requisição no cliente SQS.
+- Testes sugeridos pelo revisor e **não escritos**: corrida de insert por unique (mesma key em wallets diferentes ao mesmo tempo), HTTP + SQS simultâneos com a mesma key, `POST /wallets` concorrente.
+- Um incidente durante a verificação: ao provar que o novo teste de schema falha sem a migration, um lançamento inválido foi commitado no banco **de teste** `wagering_test`; resetei só esse banco (`migrate:reset` + `up`). Depois disso o `docker compose down -v` recriou tudo e a suíte passou do zero.
+
+**Próximo passo (opcional):** `bun run test:load` (diferencial do desafio) e os 3 testes de corrida acima.
 
 <details><summary>Resumo da sessão autônoma 1</summary>
 
@@ -63,7 +77,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 8 | Observabilidade | ✅ concluída |
 | 9 | Documentação | ✅ concluída |
 | 10 | Revisão final | ✅ concluída |
-| 11 | `docs/DEFESA.md` | ⬜ |
+| 11 | `docs/DEFESA.md` | ✅ concluída |
 
 ## Checklist detalhado
 
@@ -224,8 +238,12 @@ Quatro revisores com contexto limpo e **somente leitura**, em paralelo, cada um 
 
 **Suíte do zero:** `docker compose down -v && docker compose up -d --build --wait` (init exit 0, api + 3 workers healthy) → `bun run check:all` verde: **266 testes** (155 unitários, 101 integração, 10 concorrência); concorrência repetida 2× extra sem falha.
 
-### Fase 11
-Ver plano no `CLAUDE.md` §9.
+### Fase 11 — `docs/DEFESA.md`
+- [x] Resumo de 1 página, 25 perguntas prováveis com resposta curta + arquivo + teste, perguntas bônus, roteiro de demo de 10 min com comandos exatos e plano B
+- [x] Roteiro executado contra a stack recriada do zero: todas as saídas conferem (201/422 no cenário 100/80/80, replay 200, conflito 409, `DELETE`/`UPDATE` recusados pelo banco, redelivery SQS deduplicada pela inbox, REFUND antes da BET liquidado, reconciliação consistente, métricas)
+
+### Opcional
+- [ ] `bun run test:load` — não feito
 
 ## Problemas conhecidos / não verificado
 - ~~Logs internos do Nest em texto~~ → corrigido: `PinoNestLogger` (`src/infrastructure/observability/logger.ts`); o teste de shutdown exige zero linhas não-JSON.
