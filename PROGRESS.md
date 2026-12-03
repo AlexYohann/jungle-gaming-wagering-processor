@@ -49,7 +49,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 5 | SQS consumer + inbox + DLQ + shutdown | ✅ concluída |
 | 6 | Outbox publisher + worker de PENDING_REFERENCE | ✅ concluída |
 | 7 | Testes de concorrência | ✅ concluída |
-| 8 | Observabilidade | ⬜ |
+| 8 | Observabilidade | ✅ concluída |
 | 9 | Documentação | ⬜ |
 | 10 | Revisão final | ⬜ |
 | 11 | `docs/DEFESA.md` | ⬜ |
@@ -154,7 +154,16 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] Suíte de concorrência rodada 3× seguidas sem falha (≈19 s cada); `bun run test` = unit + integration + concurrency
 - [x] `bun run check:all` verde: **253 testes** (155 unitários + 89 integração + 9 concorrência)
 
-### Fases 8–11
+### Fase 8 — Observabilidade
+- [x] Logs JSON (pino) em todo o processo, inclusive os logs internos do Nest (`PinoNestLogger`, campo `component: "nest"`) — `src/infrastructure/observability/logger.ts`, `src/bootstrap/startNestProcess.ts`
+- [x] Campos de log: `correlationId`, `messageId`, `transactionId`, `walletId`, `providerId`, `externalTransactionId`, `kind`, `status`, `failureCode`, `source`, `durationMs`; nenhum valor monetário (redaction defensiva de `money`/`amount`/`balance`/`payload`)
+- [x] `wagering_lock_conflicts_total{kind}`: `lock_timeout` (55P03), `deadlock` (40P01), `serialization` (40001) e `version_conflict` classificados num único ponto, o `MikroOrmUnitOfWork` (vale para HTTP, consumer e workers); `unique_race` no use case
+- [x] Métricas em `GET /metrics` (API e worker): `wagering_transactions_total{source,status,replay}`, `wagering_duplicates_detected_total{kind}`, `wagering_idempotency_conflicts_total`, `wagering_processing_duration_seconds` (histograma), `wagering_wallet_lock_wait_seconds` (histograma), `wagering_lock_conflicts_total{kind}`, `wagering_retries_total{component}`, `wagering_dlq_messages_total{reason}`, `wagering_outbox_published_total`, `wagering_outbox_lag_seconds`, `wagering_reconciliations_total`, `wagering_reconciliation_mismatch_total` + métricas padrão do processo
+- [x] Shutdown gracioso sai com código 0 (`useProcessExit`)
+- [x] Testes `test/integration/observability.test.ts` (4): lock segurado + `lock_timeout` 200 ms → 503 + `Retry-After` + métrica `lock_timeout` = 1 e nada gravado; deadlock real entre duas UoWs → exatamente uma abortada com 40P01 e métrica `deadlock` = 1; update com version obsoleta → `version_conflict`; logs do worker real em JSON com os campos de correlação e sem nenhum valor monetário
+- [x] `bun run check:all` verde: **258 testes** (155 + 94 + 9)
+
+### Fases 9–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado

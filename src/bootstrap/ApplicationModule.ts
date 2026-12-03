@@ -51,7 +51,11 @@ export class ApplicationModule {
       module: ApplicationModule,
       global: true,
       providers: [
-        { provide: UNIT_OF_WORK, useFactory: (orm: Orm) => new MikroOrmUnitOfWork(orm), inject: [ORM] },
+        {
+          provide: UNIT_OF_WORK,
+          useFactory: (orm: Orm, metrics: AppMetrics) => new MikroOrmUnitOfWork(orm, metrics),
+          inject: [ORM, APP_METRICS],
+        },
         { provide: CLOCK, useValue: new SystemClock() },
         { provide: ID_GENERATOR, useValue: new UuidV7Generator() },
         { provide: APP_LOGGER, useValue: new PinoAppLogger(createPinoLogger(config.logLevel, service)) },

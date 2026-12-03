@@ -77,3 +77,19 @@ export function isTransientDatabaseError(error: unknown): boolean {
   }
   return false;
 }
+
+export type LockConflictKind = 'lock_timeout' | 'deadlock' | 'serialization';
+
+/** Lock contention resolved by PostgreSQL aborting the transaction (counted in wagering_lock_conflicts_total). */
+export function lockConflictKind(error: unknown): LockConflictKind | undefined {
+  switch (sqlState(error)) {
+    case '55P03':
+      return 'lock_timeout';
+    case '40P01':
+      return 'deadlock';
+    case '40001':
+      return 'serialization';
+    default:
+      return undefined;
+  }
+}

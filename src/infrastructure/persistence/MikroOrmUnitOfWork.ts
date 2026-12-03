@@ -1,7 +1,9 @@
 import { IsolationLevel } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { Repositories, UnitOfWork } from '../../application/ports/repositories';
+import { ConcurrentWalletModificationError, type Repositories, type UnitOfWork } from '../../application/ports/repositories';
+import type { AppMetrics } from '../../application/ports/telemetry';
 import type { Orm } from './mikroOrmConfig';
+import { lockConflictKind } from './pgErrors';
 import { MikroOrmInboxRepository } from './repositories/MikroOrmInboxRepository';
 import { MikroOrmLedgerRepository } from './repositories/MikroOrmLedgerRepository';
 import { MikroOrmOutboxRepository } from './repositories/MikroOrmOutboxRepository';
@@ -22,12 +24,35 @@ function repositoriesFor(em: EntityManager): Repositories {
  * One `em.fork()` per unit of work (request, message or job): the global EntityManager is never
  * shared. Repositories write with explicit insert/update statements, so the commit contains
  * exactly what the use case wrote, in that order.
+ *
+ * Every aborted unit of work is classified here, in one place for all callers (HTTP, SQS
+ * consumer, workers): lock wait timeouts (55P03), deadlocks (40P01), serialization failures
+ * (40001) and wallet version conflicts feed `wagering_lock_conflicts_total`. The error itself is
+ * rethrown unchanged; the caller decides retry/503.
  */
 export class MikroOrmUnitOfWork implements UnitOfWork {
-  constructor(private readonly orm: Orm) {}
+  constructor(
+    private readonly orm: Orm,
+    private readonly metrics?: Pick<AppMetrics, 'lockConflict'>,
+  ) {}
 
-  transactional<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
-    return this.orm.em.fork().transactional((em) => work(repositoriesFor(em)));
+  async transactional<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
+    try {
+      return await this.orm.em.fork().transactional((em) => work(repositoriesFor(em)));
+    } catch (error: unknown) {
+      this.recordLockConflict(error);
+      throw error;
+    }
+  }
+
+  private recordLockConflict(error: unknown): void {
+    if (this.metrics === undefined) {
+      return;
+    }
+    const kind = error instanceof ConcurrentWalletModificationError ? 'version_conflict' : lockConflictKind(error);
+    if (kind !== undefined) {
+      this.metrics.lockConflict(kind);
+    }
   }
 
   read<T>(work: (repositories: Repositories) => Promise<T>): Promise<T> {
