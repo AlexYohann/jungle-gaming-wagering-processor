@@ -17,6 +17,15 @@ Para repetir as condições das execuções documentadas, reinicie o emulador an
 docker compose restart sqs && docker compose up -d --wait sqs && bun run queues:create
 ```
 
+**Dreno isolado da outbox** (mede só os publishers, sem outra carga; procedimento e resultados na seção "Outbox: antes e depois"):
+
+```bash
+bun run test:load                       # antes, uma vez: gera os eventos que serão copiados
+bun run test:outbox-drain --fresh       # reinicia emulador e workers, insere 10.000 eventos pendentes e cronometra o dreno
+```
+
+Variáveis: `OUTBOX_BENCH_EVENTS` (10000), `OUTBOX_BENCH_TIMEOUT_S` (600). Sem `--fresh`, mede o emulador no estado em que estiver. O script (`scripts/outbox-drain-bench.ts`) grava cópias de eventos no banco de **desenvolvimento**; não rode contra um banco que importe.
+
 ## Ambiente
 
 | Item | Valor |
@@ -108,13 +117,16 @@ A latência fim a fim é dominada pela **fila**: as 3300 mensagens são enfileir
 
 Para comparação, no cenário SQS isolado com emulador novo (antes da mudança), com só ~155 msg/s de entrada, o atraso foi 0,19 / 0,34 / 0,45 s (p50/p95/p99), máximo 0,6 s: sem carga sustentada acima da capacidade, a outbox acompanha.
 
-**Dreno isolado** (mede só o publisher): 10.000 eventos pendentes inseridos de uma vez na outbox, sem nenhuma outra carga, emulador e workers recém-reiniciados, cronometrado até `published_at` preenchido em todos. Os eventos são cópias de eventos reais da execução (200 wallets, então ~50 eventos por wallet):
+**Dreno isolado** (mede só o publisher): `bun run test:outbox-drain --fresh` (`scripts/outbox-drain-bench.ts`). O script:
 
-```sql
-insert into outbox_messages (id, aggregate_id, event_type, payload, occurred_at, attempts, next_attempt_at)
-select gen_random_uuid(), aggregate_id, event_type, payload, now(), 0, now()
-  from (select * from outbox_messages where published_at is not null order by occurred_at desc limit 10000) s;
-```
+1. reinicia o emulador, recria as filas e reinicia os 3 workers (`--fresh`);
+2. espera a outbox ficar sem pendentes, para não medir mais nada;
+3. insere de uma vez 10.000 eventos pendentes, cópias dos eventos já publicados mais recentes (mesmas wallets, tipos e payloads, ids novos; depois de um `test:load`, são 200 wallets, ~50 eventos por wallet);
+4. cronometra até todos terem `published_at` e amostra o `docker stats` uma vez, ~3 s depois do insert.
+
+A cópia mantém o `eventId` original no payload, mas a linha tem id novo (= `MessageDeduplicationId`), então o SQS não deduplica as cópias. São dados de benchmark no banco de desenvolvimento.
+
+Para medir o "antes", rode o mesmo comando com os workers construídos a partir do commit `d322300` (`git checkout d322300 -- src && docker compose up -d --build --wait worker`, depois `git checkout HEAD -- src` e reconstrua).
 
 | | Antes (`SendMessage` por evento) | Depois (`SendMessageBatch`) |
 |---|---|---|
@@ -122,6 +134,8 @@ select gen_random_uuid(), aggregate_id, event_type, payload, now(), 0, now()
 | **Vazão** | **351 eventos/s** | **684 eventos/s** (1,95×) |
 | Chamadas ao SQS por evento | 1 | 0,1 |
 | Transações `UPDATE` por evento | 1 | ≤ 0,1 (uma por chamada) |
+
+Os números da tabela foram medidos com os mesmos passos, executados à mão (o mesmo `INSERT … SELECT`) antes de o script existir. Uma execução de conferência do script, com o código "depois", deu **729 eventos/s** (10.000 eventos em 13,7 s), com o emulador a ~99% de CPU, o Postgres a ~27% e cada worker a ~19–22%.
 
 Uma repetição do "depois" com 15.000 eventos deu 509 eventos/s. Durante ela, o `docker stats` mostrou o **emulador a ~115% de CPU**, o Postgres a ~83% e cada worker a ~16%. Com o emulador "usado" depois de uma execução de carga, o mesmo dreno caiu para **85 eventos/s**, com o emulador a ~99% de CPU (mesma degradação do item 5).
 

@@ -13,13 +13,15 @@
 4. **Bug no script de carga corrigido:** espera fixa de 3 s → o relatório contou só 134/109 das 300 reentregas, embora os workers somassem 300 e a fila estivesse vazia. Agora o script faz polling com prazo, e `sqsExactlyOnce` exige todas as reentregas deduplicadas. A′ e B′ foram refeitas com o script corrigido.
 5. **ARCHITECTURE §13 e §13.1** (limites FIFO da documentação oficial da AWS, com links: 300 chamadas/s por ação; 3.000 msg/s com lote; *high throughput* por partição e por região; `SendMessageBatch` com 10 entradas, 1 MiB, ordem no lote, falha parcial com HTTP 200), §17 (contagens) e §19 (limitação atualizada). README, `docs/DEFESA.md` (números, pergunta 15, pergunta bônus nova sobre lote/falha parcial) e D-028.
 
+6. **Dreno isolado versionado:** `scripts/outbox-drain-bench.ts`, comando `bun run test:outbox-drain [--fresh]` (`--fresh` reinicia emulador e workers; espera a outbox vazia, insere 10.000 cópias de eventos publicados, cronometra o dreno e amostra o `docker stats`). Conferido: sem eventos para copiar, sai com 1 e mensagem clara; com `--fresh`, deu 729 eventos/s (emulador ~99% de CPU), em linha com os 684 documentados. `docs/LOAD-TEST.md` e README usam o comando.
+
 **Suíte:** `docker compose down -v && up --build --wait` + `bun run check:all` verde: **272 testes** (155 unitários, 104 integração, 13 concorrência). Concorrência e outbox rodadas mais 1× sem falha.
 
 **Quebrado:** nada conhecido.
 
 **Para você revisar:**
 - D-028 (revisto): ordem por wallet dentro de uma chamada que falha parcialmente (eventos seguintes da mesma wallet na mesma chamada saem antes do que falhou); marcação por chamada e não por ciclo.
-- O dreno isolado foi medido com um script descartável (não versionado); o SQL e o procedimento estão em `docs/LOAD-TEST.md`. Ele deixou ~45 mil eventos extras publicados no banco de desenvolvimento, que foi recriado depois (`down -v`).
+- ~~O dreno isolado foi medido com um script descartável~~ → versionado (item 6). Os números da tabela de `docs/LOAD-TEST.md` vêm da execução manual com os mesmos passos; o script foi conferido depois (729 eventos/s).
 - Durante o desenvolvimento, um teste que falhou no meio deixou uma linha da outbox com payload "envenenado" no banco **de teste** `wagering_test`; consertei só essa linha via SQL e depois o `down -v` recriou tudo.
 
 <details><summary>Resumo da sessão 3</summary>
