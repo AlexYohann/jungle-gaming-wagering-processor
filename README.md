@@ -54,8 +54,8 @@ bun install
 bun run infra:up            # postgres + sqs + filas (não precisa da stack inteira)
 
 bun run test:unit           # 155 testes de domínio/aplicação, sem Docker
-bun run test:integration    # 94 testes contra Postgres e SQS reais
-bun run test:concurrency    # 9 cenários com paralelismo real e vários processos
+bun run test:integration    # 101 testes contra Postgres e SQS reais
+bun run test:concurrency    # 10 cenários com paralelismo real e vários processos
 bun run test                # os três acima
 
 bun run check               # lint + typecheck + unitários
