@@ -62,7 +62,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 7 | Testes de concorrência | ✅ concluída |
 | 8 | Observabilidade | ✅ concluída |
 | 9 | Documentação | ✅ concluída |
-| 10 | Revisão final | ⬜ |
+| 10 | Revisão final | ✅ concluída |
 | 11 | `docs/DEFESA.md` | ⬜ |
 
 ## Checklist detalhado
@@ -179,7 +179,52 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] `ARCHITECTURE.md`: MikroORM e mapeamento do Money; Money em bigint; diagrama de estados; regras e interpretações; schema com o que cada constraint garante; lock pessimista (por que não optimistic/FIFO, sem lock global, sem deadlock); FailureCode; idempotência e hash; HTTP; consumer/DLQ/SIGTERM; outbox; PENDING_REFERENCE; observabilidade; auth (desenho); testes; trade-offs; limitações
 - [x] `bun run check:all` verde: 258 testes
 
-### Fases 10–11
+### Fase 10 — Revisão independente
+Quatro revisores com contexto limpo e **somente leitura**, em paralelo, cada um com `docs/DESAFIO.md` e uma área: (a) correção financeira/schema, (b) concorrência/idempotência, (c) mensageria/falhas, (d) qualidade dos testes. Cada achado foi verificado por mim no código antes de corrigir; toda correção tem teste que **falha sem ela** (verificado revertendo o código).
+
+**Falhas eliminatórias (DESAFIO §14):** os 4 revisores marcaram **PASS nas 8**, com evidência:
+
+| Item | Código | Teste |
+|---|---|---|
+| `number` para dinheiro | `Money` em bigint, regex só string, `numeric(20,2)` ↔ string | `test/unit/money.test.ts`, `test/unit/guards.test.ts` |
+| saldo negativo por race | `FOR UPDATE` + version + `CHECK (balance >= 0)` | `http-races` "2." e "hot wallet"; `schema-constraints` |
+| débito/crédito duplicado | unique key, unique (provider, external), unique (transaction, wallet) no ledger, reversão única, inbox | `http-races` "1."; `workers` 4, 5, 8; `schema-constraints` |
+| idempotência só em memória | tudo no Postgres | `workers` 5 e 8 (processos reiniciados), `http-races` 1 (3 processos) |
+| correta só com uma instância | lock por linha, `SKIP LOCKED` + lease | `http-races` (3 APIs), `workers` (3 workers), "6." |
+| evento antes do commit | outbox na mesma tx; publisher lê só commitado | `atomicity.test.ts` (novo: nada publicado enquanto a tx falha) |
+| ledger auditável | append-only por trigger, encadeamento, saldo = ledger | `schema-constraints`; `assertLedgerInvariant` em toda suíte |
+| mocks de Postgres/SQS | nenhum | todas as suítes de integração/concorrência |
+
+**Corrigidos:**
+
+| Sev. | Revisor | Achado | Correção | Teste |
+|---|---|---|---|---|
+| IMPORTANTE | (c) | `SendMessage` para a DLQ sem try/catch: falha do SQS nesse ponto virava rejeição não tratada e **derrubava o processo** worker | DLQ inacessível → caminho de retry (redrive leva depois); `.catch` final no loop | `sqs-consumer` "an unreachable DLQ does not kill the consumer" |
+| IMPORTANTE | (a) | `z.uuid()` aceita maiúsculas; o domínio compara string com o uuid minúsculo do Postgres: `walletId` maiúsculo → 500; `playerId` maiúsculo → `PLAYER_WALLET_MISMATCH` permanente | `UuidSchema` normaliza para minúsculas na borda (D-026) | `http-api` "UUIDs are case-insensitive" |
+| IMPORTANTE | (d) | atomicidade inbox+ledger+outbox não provada ponta a ponta; "publicar antes do commit" sem teste | falha injetada (trigger de teste) na **última** escrita da UoW, caminhos SQS e HTTP: nada sobra, nada é publicado, o reenvio aplica uma vez | `test/integration/atomicity.test.ts` (2) |
+| IMPORTANTE | (d) | concorrência 8 não lia a fila de eventos | confere que os 600 eventos commitados chegaram, uma vez cada | `workers` "8." |
+| IMPORTANTE | (d) | "sem lock global" não pegava lock global tomado **depois** do lock da wallet | transação da wallet A parada (pg_sleep via trigger de teste) depois do lock; BETs da wallet B terminam antes. Mutação com `pg_advisory_xact_lock` confirmada como detectada | `http-races` "no global lock anywhere in the unit of work" |
+| MENOR | (c) | depois de um retry, o resto do grupo FIFO no lote era processado na frente | resto do grupo devolvido com visibilidade 0 | `sqs-consumer` "a retried message keeps its FIFO group in order" |
+| MENOR | (b) | mesma key apontando para wallet inexistente → 404 em vez de 409 | idempotência checada também sem wallet | `http-api` "a key already used, resent pointing at an unknown wallet" |
+| MENOR | (a) | "saldo = ledger" só checado quando a wallet muda; trigger de encadeamento não travava a wallet | migration `Migration20261203000001LedgerCommitChecks` (up/down) | `schema-constraints` "a ledger entry without the matching wallet balance change" |
+| MENOR | (c) | worker sem restart policy | `restart: unless-stopped` em `api` e `worker` | verificação manual (`docker compose up`) |
+| MENOR | (c) | comentário/doc dizia que a ordem por wallet é preservada com um publisher | doc corrigida (D-027, ARCHITECTURE §19) | — |
+| MENOR | (d) | espera do teste 3 contava qualquer sessão em lock | filtra a query `FOR UPDATE` em `wallets` | — |
+
+**Descartados ou só documentados (com motivo):**
+- (a)(b)(c) `messageId` reutilizado para outra operação vira ack "wallet inexistente": a dedup por `(consumerName, messageId)` é o que o desafio pede; é erro do produtor; documentado em Limitações.
+- (a) triggers desligáveis por superusuário: endurecimento de deploy (papel sem privilégios), documentado.
+- (a) `MoneyOverflowError` sem mapeamento: só com valores ≥ 10^18, nada gravado; documentado.
+- (a) schema não amarra lançamento ↔ status/valor da transação: não exigido (§5.9); o unique (transaction, wallet) e a aplicação garantem; descartado.
+- (c) sem timeout no cliente SQS / `PollingLoop.stop` sem prazo: seguro pelo lease; documentado.
+- (c)(b) erro não classificado no worker de PENDING_REFERENCE vira `FAILED`: decisão D-012; nenhum cenário concreto encontrado; documentado.
+- (c) leases com relógio da aplicação: no pior caso publicação duplicada, que é segura; descartado.
+- (b) testes de corrida de insert (unique race), HTTP+SQS simultâneos com a mesma key e `POST /wallets` concorrente: código revisado e considerado correto pelo revisor; **testes não escritos** (MENOR, ficou para depois).
+- (d) menores não alterados: `published[0] > 0 && published[1] > 0` no teste 6 e `freePort` com corrida (risco de flake, não de falso positivo); suítes com efeito global (drenagem da outbox, `migrations` derruba o schema de teste) — seguras porque o bun roda arquivos em sequência; asserções `>= 2` e backoff medido por relógio.
+
+**Suíte do zero:** `docker compose down -v && docker compose up -d --build --wait` (init exit 0, api + 3 workers healthy) → `bun run check:all` verde: **266 testes** (155 unitários, 101 integração, 10 concorrência); concorrência repetida 2× extra sem falha.
+
+### Fase 11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
