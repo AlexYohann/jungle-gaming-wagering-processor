@@ -75,3 +75,5 @@ Ver plano no `CLAUDE.md` §9.
 
 ## Próximo passo
 **Aguardar o aviso do usuário** de que o Docker está disponível para iniciar a Fase 1.
+
+2026-12-02: o usuário vai reiniciar o PC para habilitar a virtualização (pré-requisito do Docker). Na retomada, confirmar com `docker version` e `docker compose version` antes de começar a Fase 1, e ainda esperar o aviso explícito do usuário.
