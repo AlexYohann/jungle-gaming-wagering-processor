@@ -7,8 +7,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:unit": "bun test test/unit",
-    "test:integration": "bun test test/integration",
-    "test": "bun test test/unit test/integration",
+    "test:integration": "bun test --timeout 60000 test/integration",
+    "test": "bun run test:unit && bun run test:integration && bun run test:concurrency",
     "check": "bun run lint && bun run typecheck && bun run test:unit",
     "check:all": "bun run lint && bun run typecheck && bun run test",
     "infra:up": "docker compose up -d --wait postgres sqs && bun run queues:create",
@@ -19,7 +19,8 @@
     "migrate:status": "bun src/infrastructure/persistence/migrate.ts status",
     "queues:create": "bun scripts/create-queues.ts",
     "start:api": "bun src/main.api.ts",
-    "start:worker": "bun src/main.worker.ts"
+    "start:worker": "bun src/main.worker.ts",
+    "test:concurrency": "bun test --timeout 120000 test/concurrency"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

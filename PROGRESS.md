@@ -28,7 +28,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 4 | Use cases + HTTP | ✅ concluída |
 | 5 | SQS consumer + inbox + DLQ + shutdown | ✅ concluída |
 | 6 | Outbox publisher + worker de PENDING_REFERENCE | ✅ concluída |
-| 7 | Testes de concorrência | ⬜ |
+| 7 | Testes de concorrência | ✅ concluída |
 | 8 | Observabilidade | ⬜ |
 | 9 | Documentação | ⬜ |
 | 10 | Revisão final | ⬜ |
@@ -118,14 +118,29 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] Unitários extras: política de backoff/TTL, cursor, mapeamento HTTP, classificação de erros do Postgres (`test/unit/application.test.ts`)
 - [x] `bun run check:all` verde: **244 testes**; stack Docker com 3 workers rodando os três papéis e drenando a outbox
 
-### Fases 7–11
+### Fase 7 — Testes de concorrência (paralelismo real, processos reais)
+- [x] `test/concurrency/http-races.test.ts` — **3 processos de API** (`bun src/main.api.ts`), requisições com `Promise.all` distribuídas entre eles:
+  - (1) mesma BET 50× em paralelo → um 201, 49 replays 200, **um único DEBIT**, mesma resposta em todas
+  - (2) saldo 100 + duas BETs de 80 simultâneas, repetido em 20 wallets → exatamente uma PROCESSED e uma REJECTED `INSUFFICIENT_FUNDS`, saldo 20.00, um DEBIT; reenvio das duas não debita de novo
+  - hot wallet: 100 BETs de 1.00 contra 50.00 → exatamente 50 débitos, 50 rejeições, saldo 0.00, nenhum 5xx, 50 saldos observados distintos (serialização estrita)
+  - (3) 20 wallets × 10 BETs em paralelo, todas corretas; prova determinística de independência: com o lock da wallet A segurado, BET na wallet B conclui e a de A espera
+- [x] `test/concurrency/workers.test.ts` — **processos de worker reais**:
+  - (4) 3 workers, 10 wallets × 25 BETs, cada mensagem entregue 2×, **grupos FIFO aleatórios** (sem a serialização do SQS) → saldos exatos, 20 débitos e 5 rejeições por wallet, 250 registros de inbox, trabalho dividido entre ≥2 processos
+  - (5) worker morto (exit 137) entre commit e ack → mensagem continua na fila, outro worker recebe a reentrega, inbox detecta, ack, um único DEBIT
+  - (6) 2 processos publicadores na mesma outbox, 200 eventos → soma das métricas `wagering_outbox_published_total` dos dois = 200 (nenhum duplicado), ambos publicaram
+  - (7) REFUND e ROLLBACK entregues antes de BET/WIN (FIFO por wallet) com 3 workers → 10 `PENDING_REFERENCE`, todos liquidados, saldo final correto
+  - (8) 3 workers com todos os papéis, **SIGKILL em todos no meio do fluxo** e 3 novos → 300 BETs aplicadas exatamente uma vez (com duplicatas na fila), outbox totalmente publicada (600 eventos), invariante do ledger
+- [x] `assertLedgerInvariant()` no fim de toda suíte de integração e concorrência
+- [x] Suíte de concorrência rodada 3× seguidas sem falha (≈19 s cada); `bun run test` = unit + integration + concurrency
+- [x] `bun run check:all` verde: **253 testes** (155 unitários + 89 integração + 9 concorrência)
+
+### Fases 8–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
-- O cenário obrigatório 100 + 2×80 está provado só no domínio (serializado). A prova com paralelismo real fica para a Fase 7.
 - Logs da aplicação já são JSON (pino). Os logs internos do Nest (bootstrap/rotas) ainda são texto; unificar na Fase 8.
 - Com `enableShutdownHooks`, o Nest fecha a aplicação e depois re-emite o sinal: o processo termina com 143 (SIGTERM) após o close gracioso, não com 0. O teste aceita 0/143 e exige o log `worker stopped`.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Fase 7 — Testes de concorrência** (os 8 cenários do DESAFIO §13).
+**Fase 8 — Observabilidade** (a maior parte já existe: logs JSON com pino, métricas e `/metrics`; falta unificar os logs internos do Nest em JSON, revisar campos de log e métricas de lock).

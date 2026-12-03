@@ -83,3 +83,53 @@ export function spawnWorker(env: Record<string, string>): WorkerProcess {
 }
 
 export const workerStarted = (line: Record<string, unknown>): boolean => line.msg === 'worker started';
+
+export interface ApiProcess {
+  baseUrl: string;
+  proc: Subprocess<'ignore', 'pipe', 'pipe'>;
+  stop(signal?: NodeJS.Signals): Promise<number>;
+}
+
+/** A free TCP port, picked by the OS. */
+export function freePort(): number {
+  const server = Bun.serve({ port: 0, fetch: () => new Response() });
+  const { port } = server;
+  void server.stop(true);
+  if (port === undefined) {
+    throw new Error('could not allocate a port');
+  }
+  return port;
+}
+
+/** A real API OS process (`bun src/main.api.ts`) on the test database; resolves once it is live. */
+export async function spawnApi(env: Record<string, string> = {}): Promise<ApiProcess> {
+  const config = integrationConfig();
+  const port = freePort();
+  const proc = Bun.spawn(['bun', 'src/main.api.ts'], {
+    cwd: ROOT,
+    env: { ...process.env, LOG_LEVEL: 'warn', DB_NAME: config.db.name, PORT: String(port), ...env },
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  void collect(proc.stdout, () => undefined);
+  void collect(proc.stderr, () => undefined);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  await waitFor(`API process on ${baseUrl}`, async () => {
+    try {
+      return (await fetch(`${baseUrl}/health/live`)).ok ? true : undefined;
+    } catch {
+      return undefined;
+    }
+  }, { timeoutMs: 20_000, intervalMs: 100 });
+  return {
+    baseUrl,
+    proc,
+    async stop(signal: NodeJS.Signals = 'SIGTERM') {
+      if (proc.exitCode === null && proc.signalCode === null) {
+        proc.kill(signal);
+      }
+      return proc.exited;
+    },
+  };
+}
