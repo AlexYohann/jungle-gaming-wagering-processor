@@ -79,7 +79,12 @@ export class SqsWagerConsumer {
       return;
     }
     this.running = true;
-    this.loop = this.poll();
+    // handle() never throws (every SQS call is guarded); this catch is the last line of defence so an
+    // unexpected error can never become an unhandled rejection that kills the process.
+    this.loop = this.poll().catch((error: unknown) => {
+      this.running = false;
+      this.deps.logger.error('consumer loop crashed; consumer stopped', { err: error });
+    });
   }
 
   /**
@@ -125,7 +130,7 @@ export class SqsWagerConsumer {
       }
       // Re-read after the await: stop() may have been called while polling.
       if (!this.isRunning()) {
-        await this.release(messages);
+        await this.release(messages, 'shutdown');
         break;
       }
       const batch = this.handleBatch(messages);
@@ -147,16 +152,21 @@ export class SqsWagerConsumer {
         for (const [index, message] of group.entries()) {
           if (!this.isRunning()) {
             // Shutdown: hand the rest of the group back right away, in order.
-            await this.release(group.slice(index));
+            await this.release(group.slice(index), 'shutdown');
             return;
           }
-          await this.handle(message);
+          if ((await this.handle(message)) === 'retry') {
+            // Keep the group in order: the rest waits behind the failed message. FIFO blocks the
+            // group while that message is in flight, so released messages come back after it.
+            await this.release(group.slice(index + 1), 'group_retry');
+            return;
+          }
         }
       }),
     );
   }
 
-  private async handle(message: Message): Promise<void> {
+  private async handle(message: Message): Promise<Disposition> {
     const { logger, metrics } = this.deps;
     const receiveCount = Number.parseInt(message.Attributes?.ApproximateReceiveCount ?? '1', 10); // money-lint-allow: receive count
     const sqsMessageId = message.MessageId;
@@ -176,9 +186,13 @@ export class SqsWagerConsumer {
       if (isPoison(error)) {
         disposition = 'dlq';
         const reason = error instanceof PoisonMessageError ? error.reason : 'invalid_payload';
-        logger.error('poison message sent to the DLQ', { messageId: envelopeMessageId, sqsMessageId, reason, err: error });
-        await this.sendToDlq(message, reason);
-        metrics.dlqMessage(reason);
+        if (await this.sendToDlq(message, reason)) {
+          logger.error('poison message sent to the DLQ', { messageId: envelopeMessageId, sqsMessageId, reason, err: error });
+          metrics.dlqMessage(reason);
+        } else {
+          // DLQ unreachable: do not ack; the redrive policy still dead-letters it after maxReceiveCount.
+          disposition = 'retry';
+        }
       } else {
         disposition = 'retry';
         const transient = this.deps.isTransient(error);
@@ -199,9 +213,10 @@ export class SqsWagerConsumer {
     }
     if (disposition === 'retry') {
       await this.retryLater(message, receiveCount);
-      return;
+      return disposition;
     }
     await this.delete(message);
+    return disposition;
   }
 
   private parse(body: string | undefined): z.infer<typeof EnvelopeSchema> {
@@ -248,17 +263,24 @@ export class SqsWagerConsumer {
     }
   }
 
-  private async sendToDlq(message: Message, reason: string): Promise<void> {
-    await this.deps.sqs.send(
-      new SendMessageCommand({
-        QueueUrl: this.deps.dlqUrl,
-        MessageBody: message.Body ?? '',
-        MessageGroupId: message.Attributes?.MessageGroupId ?? 'poison',
-        // Re-sending after a crash between send and delete is deduplicated by SQS.
-        MessageDeduplicationId: message.MessageId ?? crypto.randomUUID(),
-        MessageAttributes: { reason: { DataType: 'String', StringValue: reason } },
-      }),
-    );
+  /** True when the copy reached the DLQ; false (logged) when SQS refused it. */
+  private async sendToDlq(message: Message, reason: string): Promise<boolean> {
+    try {
+      await this.deps.sqs.send(
+        new SendMessageCommand({
+          QueueUrl: this.deps.dlqUrl,
+          MessageBody: message.Body ?? '',
+          MessageGroupId: message.Attributes?.MessageGroupId ?? 'poison',
+          // Re-sending after a crash between send and delete is deduplicated by SQS.
+          MessageDeduplicationId: message.MessageId ?? crypto.randomUUID(),
+          MessageAttributes: { reason: { DataType: 'String', StringValue: reason } },
+        }),
+      );
+      return true;
+    } catch (error: unknown) {
+      this.deps.logger.error('could not send poison message to the DLQ; will retry', { sqsMessageId: message.MessageId, reason, err: error });
+      return false;
+    }
   }
 
   private async delete(message: Message): Promise<void> {
@@ -274,7 +296,7 @@ export class SqsWagerConsumer {
   }
 
   /** Hands messages back to the queue immediately (visibility 0). */
-  private async release(messages: Message[]): Promise<void> {
+  private async release(messages: Message[], why: 'shutdown' | 'group_retry'): Promise<void> {
     await Promise.all(
       messages.map(async (message) => {
         try {
@@ -286,12 +308,14 @@ export class SqsWagerConsumer {
             }),
           );
         } catch (error: unknown) {
-          this.deps.logger.warn('could not release message on shutdown', { sqsMessageId: message.MessageId, err: error });
+          this.deps.logger.warn('could not release message', { sqsMessageId: message.MessageId, why, err: error });
         }
       }),
     );
     if (messages.length > 0) {
-      this.deps.logger.info('released unstarted messages on shutdown', { count: messages.length });
+      this.deps.logger.info(why === 'shutdown' ? 'released unstarted messages on shutdown' : 'released the rest of a group behind a retry', {
+        count: messages.length,
+      });
     }
   }
 }

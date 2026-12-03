@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import type { INestApplication } from '@nestjs/common';
+import { DeleteQueueCommand } from '@aws-sdk/client-sqs';
 import { createSqsClient } from '../../src/infrastructure/messaging/sqsClient';
 import type { Orm } from '../../src/infrastructure/persistence/mikroOrmConfig';
 import type { PrometheusMetrics } from '../../src/infrastructure/observability/PrometheusMetrics';
@@ -198,4 +199,69 @@ describe('SQS consumer', () => {
     await drained(queues);
     expect(await transactionsOf(w.walletId)).toEqual([{ kind: 'BET', status: 'PROCESSED', failure_code: null }]);
   });
+
+  test('an unreachable DLQ does not kill the consumer: the poison message is retried, other groups go on', async () => {
+    const queues = await createTestQueues(sqs, 5);
+    const app = await consumer(queues);
+    // The DLQ disappears after boot: every SendMessage to it fails from now on.
+    await sqs.send(new DeleteQueueCommand({ QueueUrl: queues.urls.wagerTransactionsDlq }));
+    const w = await wallet('100.00');
+    await sendRaw(sqs, queues.urls.wagerTransactions, '{"messageId": "broken"', 'poison-group');
+    await sendEnvelope(sqs, queues.urls.wagerTransactions, envelope(wagerData(w, 'BET', '30.00')));
+
+    await waitFor('the poison message to be retried', async () =>
+      (await metricValue(app, 'wagering_retries_total', 'component="consumer"')) >= 1 ? true : undefined,
+    { timeoutMs: 10_000 });
+    // still alive: the valid message of another group is processed and the poison one was not acked
+    await waitFor('the debit', async () => ((await balance(w.walletId)) === '70.00' ? true : undefined), { timeoutMs: 10_000 });
+    const depth = await queueDepth(sqs, queues.urls.wagerTransactions);
+    expect(depth.visible + depth.inFlight).toBe(1);
+    expect(await metricValue(app, 'wagering_dlq_messages_total', 'reason="malformed_json"')).toBe(0);
+  });
+
+  test('a retried message keeps its FIFO group in order: the next message of the group waits for it', async () => {
+    const queues = await createTestQueues(sqs, 10);
+    const locked = await wallet('100.00');
+    const free = await wallet('100.00');
+    const group = `group-${Bun.randomUUIDv7()}`;
+    // A (locked wallet) then B (free wallet), same FIFO group: B must never overtake A.
+    const a = envelope(wagerData(locked, 'BET', '10.00'));
+    const b = envelope(wagerData(free, 'BET', '20.00'));
+    await sendRaw(sqs, queues.urls.wagerTransactions, JSON.stringify(a), group);
+    await sendRaw(sqs, queues.urls.wagerTransactions, JSON.stringify(b), group);
+
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let taken: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      taken = resolve;
+    });
+    const holder = orm.em.fork().transactional(async (em) => {
+      await em.execute('select id from wallets where id = ? for update', [locked.walletId]);
+      taken();
+      await released;
+    });
+    await held;
+    try {
+      const app = await consumer(queues, { DB_LOCK_TIMEOUT_MS: '200' });
+      await waitFor('A to fail on the lock twice', async () =>
+        (await metricValue(app, 'wagering_retries_total', 'component="consumer"')) >= 2 ? true : undefined,
+      { timeoutMs: 15_000 });
+      expect(await balance(free.walletId)).toBe('100.00'); // B has not overtaken A
+    } finally {
+      release();
+      await holder;
+    }
+    await waitFor('both debits', async () =>
+      (await balance(locked.walletId)) === '90.00' && (await balance(free.walletId)) === '80.00' ? true : undefined,
+    { timeoutMs: 15_000 });
+    const order = await sql<{ wallet_id: string }>(
+      orm,
+      `select wallet_id from wager_transactions where wallet_id in (?, ?) and kind = 'BET' order by processed_at`,
+      [locked.walletId, free.walletId],
+    );
+    expect(order.map((row) => row.wallet_id)).toEqual([locked.walletId, free.walletId]);
+  }, 40_000);
 });
