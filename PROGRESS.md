@@ -27,7 +27,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 3 | Schema + persistência | ✅ concluída |
 | 4 | Use cases + HTTP | ✅ concluída |
 | 5 | SQS consumer + inbox + DLQ + shutdown | ✅ concluída |
-| 6 | Outbox publisher + worker de PENDING_REFERENCE | ⬜ |
+| 6 | Outbox publisher + worker de PENDING_REFERENCE | ✅ concluída |
 | 7 | Testes de concorrência | ⬜ |
 | 8 | Observabilidade | ⬜ |
 | 9 | Documentação | ⬜ |
@@ -109,7 +109,16 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] Teste de processo real (`test/integration/worker-shutdown.test.ts`): `bun src/main.worker.ts` recebe SIGTERM com uma mensagem travada no lock (segurado pelo teste) e outra recebida e não iniciada → a primeira commita, a segunda volta imediatamente para a fila, processo encerra após close gracioso
 - [x] `bun run check:all` verde: **226 testes**
 
-### Fases 6–11
+### Fase 6 — Outbox publisher + worker de PENDING_REFERENCE
+- [x] `PublishOutbox` (aplicação) + porta `EventPublisher` + `SqsEventPublisher` (`wallet-events.fifo`, group = wallet, dedup = eventId): claim com lease (`FOR UPDATE SKIP LOCKED` + `locked_until`) numa tx curta, publica fora da tx, marca `published_at`; falha → `scheduleRetry` (backoff) e os eventos seguintes da mesma wallet esperam (ordem por wallet preservada); `outbox_lag_seconds` atualizado a cada ciclo — `src/application/PublishOutbox.ts`, `src/infrastructure/messaging/SqsEventPublisher.ts`
+- [x] `ResolvePendingReferences`: claim com lease, uma tx por transação, **trava a wallet primeiro** e relê a transação; referência disponível → PROCESSED/REJECTED com ledger e eventos; ainda ausente → backoff exponencial (base·2^n, teto); TTL esgotado → REJECTED `REFERENCE_NOT_FOUND` + `WagerTransactionRejected`; erro permanente não-negocial → `FAILED` `INTERNAL_PERMANENT_ERROR` (D-012) — `src/application/ResolvePendingReferences.ts`
+- [x] `PollingLoop` (loop interrompível) e `WorkerRuntime` com `WORKER_ROLES` (`consumer,outbox,pending-reference`); `FAULT_INJECTION=crash_after_publish_before_mark`
+- [x] Testes `test/integration/outbox-publisher.test.ts` (4): envelope publicado = payload commitado, group/dedup corretos; **dois publishers concorrentes** → cada evento publicado exatamente uma vez (contado na fonte), nada perdido; falha de publicação → retry com backoff e entrega depois; **processo morto entre publicar e marcar** (processo real, exit 137) → outra instância republica após o lease, SQS deduplica (1 entrega)
+- [x] Testes `test/integration/pending-reference.test.ts` (6): REFUND antes da BET (202 → PROCESSED, saldo correto, sequência de eventos, replay devolve estado final), ROLLBACK antes do WIN, referência rejeitada → `REFERENCE_NOT_PROCESSED`, backoff exponencial medido, TTL → `REFERENCE_NOT_FOUND` + evento, 3 workers concorrentes → cada pendente liquidada uma única vez
+- [x] Unitários extras: política de backoff/TTL, cursor, mapeamento HTTP, classificação de erros do Postgres (`test/unit/application.test.ts`)
+- [x] `bun run check:all` verde: **244 testes**; stack Docker com 3 workers rodando os três papéis e drenando a outbox
+
+### Fases 7–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
@@ -119,4 +128,4 @@ Ver plano no `CLAUDE.md` §9.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Fase 6 — Outbox publisher + worker de PENDING_REFERENCE.**
+**Fase 7 — Testes de concorrência** (os 8 cenários do DESAFIO §13).

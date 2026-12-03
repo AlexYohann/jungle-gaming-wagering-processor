@@ -71,9 +71,12 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 - Limite por **TTL de 24h** contado a partir de `createdAt` (configurável por env para testes). Justificativa: provedores reenviam a referência em segundos/minutos; 24h cobre incidentes longos do lado deles sem manter dinheiro "em suspenso" indefinidamente.
 - Esgotado o TTL: `REJECTED` com `REFERENCE_NOT_FOUND` + evento `WagerTransactionRejected`.
 
-## D-012 — Uso de `FAILED` (pendente)
+## D-012 — Uso de `FAILED`
 
-- O domínio suporta `fail(code)` a partir de `PENDING`/`PENDING_REFERENCE`. A política de quando a aplicação marca `FAILED` com `INTERNAL_PERMANENT_ERROR` (ex.: erro permanente não-negocial ao reprocessar uma pendente) será definida na Fase 4/6 e registrada aqui.
+- O domínio suporta `fail(code)` a partir de `PENDING`/`PENDING_REFERENCE`.
+- **Política adotada (Fase 6):** só o worker de PENDING_REFERENCE marca `FAILED` (`INTERNAL_PERMANENT_ERROR`), quando o reprocessamento de uma pendente lança um erro que **não** é transitório (bug/estado impossível). Sem isso a transação ficaria pendente até o TTL e seria rejeitada com um código enganoso. Erros transitórios só liberam o lease (nova tentativa depois).
+- No caminho de requisição (HTTP/SQS) nada é persistido como `FAILED`: o rollback desfaz tudo; HTTP responde 500/503 e o SQS reentrega até a DLQ.
+- Não há evento para `FAILED` (não está na lista mínima); fica auditável na tabela e em log `error`.
 
 ## D-013 — Erro transitório não é `FailureCode`
 
@@ -150,3 +153,8 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 - Mensagens de um mesmo `MessageGroupId` (wallet) no mesmo lote são processadas em ordem; grupos diferentes em paralelo.
 - O `messageId` do envelope (não o `MessageId` do SQS) é a chave da inbox: é estável entre reenvios do produtor.
 - `correlationId` opcional no envelope; se ausente, usa o `messageId`.
+
+## D-025 — Outbox: ordem por wallet e lease (Fase 6)
+
+- Dentro de um lote, eventos de uma mesma wallet são publicados em ordem; se um falha, só ele recebe `scheduleRetry` (backoff de 1s) e os seguintes da mesma wallet continuam com o lease (30s), então são republicados depois dele. Entre publishers diferentes a ordem por wallet é **best effort**; consumidores devem usar `eventId` (dedup) e `walletVersion` (ordem) — documentado como at-least-once + dedupe.
+- O claim (lease) é uma transação curta separada da publicação: nenhuma transação SQL fica aberta durante chamadas ao SQS.
