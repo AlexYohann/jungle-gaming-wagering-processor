@@ -99,11 +99,14 @@ WALLET=<walletId devolvido>
 
 ### Submeter uma aposta (e repetir)
 
+`externalTransactionId` é único por provedor no banco inteiro; `RUN` evita colisão com execuções anteriores.
+
 ```bash
+RUN=$(date +%s)
 bet() {
   curl -s -w ' HTTP %{http_code}\n' -X POST localhost:3000/wagering/transactions \
-    -H 'content-type: application/json' -H "Idempotency-Key: provider-a:$1" \
-    -d "{\"providerId\":\"provider-a\",\"externalTransactionId\":\"$1\",\"playerId\":\"$PLAYER\",\"walletId\":\"$WALLET\",
+    -H 'content-type: application/json' -H "Idempotency-Key: provider-a:$RUN-$1" \
+    -d "{\"providerId\":\"provider-a\",\"externalTransactionId\":\"$RUN-$1\",\"playerId\":\"$PLAYER\",\"walletId\":\"$WALLET\",
          \"roundId\":\"round-1\",\"gameId\":\"fortune-chimp\",\"kind\":\"BET\",\"money\":{\"amount\":\"$2\",\"currency\":\"BRL\"}}"
 }
 bet tx-1 80.00   # {"transactionId":"...","status":"PROCESSED","balance":{"amount":"20.00",...},"idempotentReplay":false} HTTP 201
@@ -116,10 +119,10 @@ bet tx-2 80.00   # saldo insuficiente → "status":"REJECTED","failureCode":"INS
 
 ```bash
 curl -s -w ' HTTP %{http_code}\n' -X POST localhost:3000/wagering/transactions \
-  -H 'content-type: application/json' -H 'Idempotency-Key: provider-a:refund-9' \
-  -d "{\"providerId\":\"provider-a\",\"externalTransactionId\":\"refund-9\",\"playerId\":\"$PLAYER\",\"walletId\":\"$WALLET\",
+  -H 'content-type: application/json' -H "Idempotency-Key: provider-a:$RUN-refund-9" \
+  -d "{\"providerId\":\"provider-a\",\"externalTransactionId\":\"$RUN-refund-9\",\"playerId\":\"$PLAYER\",\"walletId\":\"$WALLET\",
        \"roundId\":\"round-1\",\"gameId\":\"fortune-chimp\",\"kind\":\"REFUND\",\"money\":{\"amount\":\"5.00\",\"currency\":\"BRL\"},
-       \"referenceExternalTransactionId\":\"bet-9\"}"
+       \"referenceExternalTransactionId\":\"$RUN-bet-9\"}"
 # "status":"PENDING_REFERENCE"  HTTP 202
 bet bet-9 5.00    # chega a BET; em ~1 s o worker liquida o REFUND
 ```
@@ -130,7 +133,7 @@ bet bet-9 5.00    # chega a BET; em ~1 s o worker liquida o REFUND
 curl -s localhost:3000/wallets/$WALLET
 curl -s "localhost:3000/wallets/$WALLET/ledger?limit=50"        # {"items":[...],"nextCursor":"..."}; passe ?cursor=
 curl -s localhost:3000/wagering/transactions/<transactionId>
-curl -s localhost:3000/providers/provider-a/wagering/transactions/tx-1
+curl -s localhost:3000/providers/provider-a/wagering/transactions/$RUN-tx-1
 curl -s -X POST localhost:3000/wallets/$WALLET/reconciliation   # {"storedBalance":...,"calculatedBalance":...,"consistent":true,...}
 curl -s localhost:3000/health/live
 curl -s localhost:3000/health/ready                              # 503 nomeando a dependência fora do ar

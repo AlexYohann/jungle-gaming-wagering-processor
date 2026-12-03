@@ -50,7 +50,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 6 | Outbox publisher + worker de PENDING_REFERENCE | ✅ concluída |
 | 7 | Testes de concorrência | ✅ concluída |
 | 8 | Observabilidade | ✅ concluída |
-| 9 | Documentação | ⬜ |
+| 9 | Documentação | ✅ concluída |
 | 10 | Revisão final | ⬜ |
 | 11 | `docs/DEFESA.md` | ⬜ |
 
@@ -163,7 +163,12 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] Testes `test/integration/observability.test.ts` (4): lock segurado + `lock_timeout` 200 ms → 503 + `Retry-After` + métrica `lock_timeout` = 1 e nada gravado; deadlock real entre duas UoWs → exatamente uma abortada com 40P01 e métrica `deadlock` = 1; update com version obsoleta → `version_conflict`; logs do worker real em JSON com os campos de correlação e sem nenhum valor monetário
 - [x] `bun run check:all` verde: **258 testes** (155 + 94 + 9)
 
-### Fases 9–11
+### Fase 9 — Documentação
+- [x] `README.md`: pré-requisitos, `docker compose up`, comandos de teste (`test:unit`, `test:integration`, `test:concurrency`, `test`, `check:all`), exemplos `curl` verificados contra a stack (criar wallet, BET/replay/conflito/422, REFUND antes da BET, consultas, reconciliação, health, métricas) e envio pela fila (`scripts/send-wager-message.ts`)
+- [x] `ARCHITECTURE.md`: MikroORM e mapeamento do Money; Money em bigint; diagrama de estados; regras e interpretações; schema com o que cada constraint garante; lock pessimista (por que não optimistic/FIFO, sem lock global, sem deadlock); FailureCode; idempotência e hash; HTTP; consumer/DLQ/SIGTERM; outbox; PENDING_REFERENCE; observabilidade; auth (desenho); testes; trade-offs; limitações
+- [x] `bun run check:all` verde: 258 testes
+
+### Fases 10–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
