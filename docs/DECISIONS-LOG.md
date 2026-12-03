@@ -163,3 +163,12 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 
 - **Achado da revisão:** `z.uuid()` aceita maiúsculas, o Postgres devolve uuids em minúsculas e o domínio compara ids como string. Um `walletId` em maiúsculas gerava 500 (invariante violada) e um `playerId` em maiúsculas gerava `REJECTED PLAYER_WALLET_MISMATCH` permanente.
 - **Decisão (mais simples):** o contrato compartilhado HTTP/SQS (`UuidSchema`) aceita qualquer caixa e normaliza para minúsculas antes de criar o comando. Assim o hash do payload é o mesmo para as duas grafias (são o mesmo id) e o replay funciona. Vale para `playerId`, `walletId` e ids de rota.
+
+## D-027 — Achados da revisão independente (Fase 10)
+
+- **Ordem da outbox (corrige D-025):** a ordem por wallet é *best effort* inclusive com **um único** publisher: depois de uma falha de publicação, eventos da mesma wallet commitados depois (ou os adiados do lote, quando o backoff passa do lease de 30 s) podem sair antes do evento que falhou. Nenhum evento é perdido nem duplicado; consumidores ordenam por `walletVersion` e deduplicam por `eventId`. Mantido assim (mais simples); documentado em ARCHITECTURE §19.
+- **Chave já usada apontando para wallet inexistente:** responde `IDEMPOTENCY_CONFLICT` (409), não `WALLET_NOT_FOUND` (404): a checagem de idempotência roda também quando a wallet não existe.
+- **Grupo FIFO depois de um retry:** se uma mensagem de um grupo falha de forma transitória, o resto do grupo no mesmo lote é devolvido à fila (visibilidade 0) em vez de ser processado na frente dela.
+- **DLQ inacessível:** o envio para a DLQ que falha não derruba mais o worker; a mensagem venenosa volta para retry e a redrive policy a leva à DLQ depois.
+- **Schema (migration `Migration20261203000001LedgerCommitChecks`):** "saldo = ledger" agora também é verificado no commit quando só o ledger recebe INSERT; o trigger de encadeamento trava a linha da wallet (`FOR NO KEY UPDATE`).
+- **Compose:** `restart: unless-stopped` em `api` e `worker` (um worker que sobe com o SQS fora sai e volta sozinho).

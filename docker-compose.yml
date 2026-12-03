@@ -61,6 +61,7 @@ services:
   api:
     <<: *app
     command: ["bun", "src/main.api.ts"]
+    restart: unless-stopped
     environment:
       <<: *app-env
       PORT: "3000"
@@ -78,6 +79,8 @@ services:
   worker:
     <<: *app
     command: ["bun", "src/main.worker.ts"]
+    # A worker that cannot reach SQS at boot exits; the policy brings it back once SQS is up.
+    restart: unless-stopped
     environment:
       <<: *app-env
       WORKER_HTTP_PORT: "3001"

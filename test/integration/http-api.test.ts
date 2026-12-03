@@ -231,6 +231,15 @@ describe('POST /wagering/transactions — validation (400, nothing persisted)', 
     expect(result.status).toBe(404);
     expect(result.body).toEqual({ error: { code: 'WALLET_NOT_FOUND', message: ANY_STRING, retryable: true } });
   });
+
+  test('a key already used, resent pointing at an unknown wallet, is 409 IDEMPOTENCY_CONFLICT, not 404', async () => {
+    const wallet = await createWallet(api, '100.00');
+    const externalTransactionId = `tx-${Bun.randomUUIDv7()}`;
+    const first = await submit(api, { ...wallet, externalTransactionId, kind: 'BET', money: brl('10.00') });
+    const moved = await submit(api, { ...wallet, walletId: Bun.randomUUIDv7(), externalTransactionId, kind: 'BET', money: brl('10.00') }, first.key);
+    expect(moved.status).toBe(409);
+    expect(moved.body).toEqual({ error: { code: 'IDEMPOTENCY_CONFLICT', message: ANY_STRING, retryable: false }, transactionId: first.body.transactionId });
+  });
 });
 
 describe('POST /wagering/transactions — business rules', () => {

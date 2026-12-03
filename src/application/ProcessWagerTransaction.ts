@@ -131,9 +131,11 @@ export class ProcessWagerTransaction {
     const wallet = await repos.wallets.lockById(transaction.walletId);
     this.deps.metrics.observeLockWaitSeconds((performance.now() - lockStarted) / 1000);
     if (wallet === undefined) {
-      // Nothing to lock and no FK target: not persisted (DECISIONS-LOG D-008).
+      // Nothing to lock and no FK target: not persisted (DECISIONS-LOG D-008). A key already used
+      // for another wallet is still a conflict, not "wallet not found" (stored rows are immutable
+      // in their identity, so no lock is needed to read them).
       await finishInbox();
-      return { type: 'wallet_not_found', duplicateMessage: false };
+      return (await this.findExisting(repos, transaction, false)) ?? { type: 'wallet_not_found', duplicateMessage: false };
     }
 
     // With the wallet lock held, a concurrent twin has either committed (we see it) or waits behind us.

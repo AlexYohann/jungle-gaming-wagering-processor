@@ -25,7 +25,10 @@ export interface PublishOutboxDeps {
  * 2. publish each event (outside any SQL transaction);
  * 3. mark it published, or schedule a retry with backoff on failure.
  * A crash between 2 and 3 republishes after the lease expires: at-least-once, deduplicated by eventId.
- * Within a batch, a failure stops the rest of that aggregate's events, keeping per-wallet order.
+ * Within a batch, a failure stops the rest of that aggregate's events (they are not published out of
+ * order in this cycle). Across cycles the order per wallet is best effort: events committed later, or
+ * a long backoff (beyond the lease), can overtake a failing event. Consumers order by walletVersion
+ * and deduplicate by eventId (DECISIONS-LOG D-025).
  */
 export class PublishOutbox {
   constructor(private readonly deps: PublishOutboxDeps) {}
@@ -66,8 +69,8 @@ export class PublishOutbox {
         await this.deps.uow.transactional((repos) =>
           repos.outbox.saveRetry(message, error instanceof Error ? error.message : 'publish failed'),
         );
-        // The later events of this aggregate keep their lease (longer than the first backoff), so
-        // they are retried after this one: per-wallet order is preserved.
+        // The later events of this batch keep their lease (longer than the first backoffs), so they
+        // are usually retried after this one; ordering across cycles is best effort (see above).
         this.deps.logger.debug('later events of the aggregate deferred', { walletId: message.aggregateId, deferred: messages.length - index - 1 });
         return published;
       }

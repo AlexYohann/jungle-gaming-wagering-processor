@@ -105,7 +105,7 @@ Interpretações adotadas:
 
 ## 7. Schema: o que cada constraint garante
 
-`migrations/Migration20261202000001InitialSchema.ts` (up e down testados).
+`migrations/Migration20261202000001InitialSchema.ts` e `Migration20261203000001LedgerCommitChecks.ts` (reforço vindo da revisão da Fase 10). Up e down testados.
 
 | Tabela | Constraint / objeto | Garante |
 |---|---|---|
@@ -124,7 +124,8 @@ Interpretações adotadas:
 | `wallet_ledger_entries` | `CHECK (amount > 0)`, `CHECK (balance_after >= 0)`, `CHECK (balance_before >= 0)` | não-negatividade |
 | | CHECK aritmético `balance_after = balance_before ± amount` conforme `direction` | cada lançamento é aritmeticamente correto |
 | | `UNIQUE (transaction_id, wallet_id)` | **no máximo um lançamento por transação** → impossível débito/crédito duplicado |
-| | trigger `BEFORE INSERT` de encadeamento | `balance_before` = `balance_after` do lançamento anterior; moeda = moeda da wallet |
+| | trigger `BEFORE INSERT` de encadeamento (trava a linha da wallet com `FOR NO KEY UPDATE`) | `balance_before` = `balance_after` do lançamento anterior; moeda = moeda da wallet; dois escritores que pulem o lock da aplicação não encadeiam no mesmo lançamento |
+| | **constraint trigger diferida** `wallet_ledger_entries_wallet_matches` | no commit, um lançamento inserido sem a alteração correspondente do saldo é recusado (a regra "saldo = ledger" vale nos dois sentidos) |
 | | triggers que bloqueiam `UPDATE`, `DELETE` e `TRUNCATE` | **ledger append-only** |
 | | `seq bigserial UNIQUE` | ordem total estável (cursor de paginação) |
 | `inbox_messages` | `PRIMARY KEY (consumer_name, message_id)` | dedup persistente por consumidor |
@@ -213,11 +214,13 @@ Corpo de erro: `{ "error": { "code", "message", "retryable" }, "transactionId"? 
 - Long polling; chama **o mesmo** `ProcessWagerTransaction` do HTTP, com o contrato zod compartilhado (`src/interfaces/contracts/wagerTransactionContract.ts`). Mensagens do mesmo grupo (wallet) no lote em ordem; grupos diferentes em paralelo.
 - **Inbox** `(consumerName, messageId)` na mesma transação SQL dos efeitos. O `messageId` é o do envelope (estável entre reenvios do produtor), não o do SQS.
 - **Ack (DeleteMessage) só depois do commit.**
+- Se uma mensagem de um grupo FIFO vai para retry, o resto do grupo no mesmo lote é devolvido (visibilidade 0) sem ser processado: nada do grupo passa na frente dela (D-027).
+- UUIDs (`walletId`, `playerId`, ids de rota) são normalizados para minúsculas na borda (D-026).
 
 | Classe de erro | Exemplos | Ação |
 |---|---|---|
 | resultado de negócio | `PROCESSED`, `REJECTED`, conflito de idempotência, wallet inexistente | persistido/terminal → **ack** |
-| permanente (venenosa) | JSON inválido, `type` desconhecido, schema inválido, `kind=OPENING`, valor inválido, REFUND sem referência | `SendMessage` **direto para a DLQ** com atributo `reason` + delete; métrica `wagering_dlq_messages_total{reason}` (D-024) |
+| permanente (venenosa) | JSON inválido, `type` desconhecido, schema inválido, `kind=OPENING`, valor inválido, REFUND sem referência | `SendMessage` **direto para a DLQ** com atributo `reason` + delete; métrica `wagering_dlq_messages_total{reason}` (D-024). Se a DLQ estiver inacessível, a mensagem segue o caminho de retry (a redrive policy a leva depois) e o worker continua de pé |
 | transitório / inesperado | Postgres fora, `lock_timeout`, deadlock, serialização, bug | **sem ack**; `ChangeMessageVisibility` com backoff `base·2^(receiveCount−1)` (teto) + jitter 20%; métrica de retry; após `maxReceiveCount = 5` a redrive policy leva à DLQ |
 
 **Worker morto entre commit e ack:** a mensagem volta após o visibility timeout; outro worker recebe, a inbox detecta o `messageId`, devolve o resultado armazenado e dá ack. Um único lançamento (teste de concorrência 5, com `process.exit` no ponto exato via `FAULT_INJECTION`).
@@ -292,7 +295,7 @@ Desenho que seria adotado: IdP externo (**Keycloak** ou **Zitadel**) no compose;
 
 ## 19. Limitações honestas
 
-- **Ordem de eventos entre publishers** é *best effort* (D-025): dentro de um publisher a ordem por wallet é preservada; entre dois publishers concorrentes, dois eventos da mesma wallet podem sair invertidos. Consumidores devem ordenar por `walletVersion`.
+- **Ordem de eventos por wallet** é *best effort* (D-025, D-027): num ciclo de publicação a ordem é preservada, mas depois de uma falha de publicação eventos posteriores da mesma wallet podem sair antes do que falhou, e entre publishers concorrentes também podem sair invertidos. Nada se perde nem duplica; consumidores ordenam por `walletVersion` e deduplicam por `eventId`.
 - **Duplicata de evento fora da janela de dedup do SQS** (5 min) é possível se o lease expirar depois disso; o consumidor precisa deduplicar por `eventId`.
 - **Inbox e outbox crescem sem limpeza.** Em produção: job de retenção (ex.: apagar inbox processada e outbox publicada com mais de N dias). Não implementado.
 - **Fast path de PENDING_REFERENCE não implementado:** a dependente é liquidada pelo worker agendado (latência ≈ próximo backoff, ~1 s no começo), não na mesma transação da referência.
@@ -301,3 +304,8 @@ Desenho que seria adotado: IdP externo (**Keycloak** ou **Zitadel**) no compose;
 - **Sem teste de carga** (`test:load`) e sem dashboard/OpenTelemetry (opcionais).
 - O emulador SQS não é a AWS real: visibilidade, redrive e FIFO foram verificados no MiniStack; diferenças finas de semântica da AWS (ex.: janela de dedup exata, limites de throughput) não foram testadas.
 - Reconciliação é sob demanda (endpoint), não periódica.
+- **Triggers podem ser desligados por superusuário:** a aplicação conecta com o dono das tabelas (simplicidade do compose). Em produção: papel de aplicação sem `UPDATE`/`DELETE` no ledger (`REVOKE`) e sem permissão para `session_replication_role`/`DISABLE TRIGGER`.
+- **`messageId` reutilizado pelo produtor para outra operação** é tratado como duplicata (a inbox deduplica por `(consumerName, messageId)`, como pede o desafio): a mensagem recebe ack sem efeito, e hoje o log a classifica como wallet inexistente. O `payload_hash` da inbox permitiria detectar e sinalizar esse erro do produtor; não implementado.
+- **Overflow de valor** (`MoneyOverflowError`, saldo acima de 10^18) não tem `failureCode` próprio: responde 500 / vai para retry e DLQ. Nada é gravado.
+- **Sem timeout de requisição no cliente SQS:** se o SQS travar durante uma publicação da outbox, o `SIGTERM` espera até o `kill` do orquestrador (o lease garante que outra instância republica). O consumer tem timeout próprio de shutdown.
+- **Erro não classificado no worker de PENDING_REFERENCE** marca a transação como `FAILED` sem novas tentativas (D-012); a classificação de transitórios é por SQLSTATE e por mensagem de erro de conexão.

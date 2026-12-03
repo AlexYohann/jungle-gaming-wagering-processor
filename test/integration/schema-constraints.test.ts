@@ -249,6 +249,23 @@ describe('wallet_ledger_entries', () => {
     }
   });
 
+  test('a ledger entry without the matching wallet balance change is refused at commit', async () => {
+    const { wallet } = await seedWallet(orm, '100.00');
+    const tx = await insertTx({ walletId: wallet.id, playerId: wallet.playerId, kind: 'WIN', amount: '10.00' });
+    // arithmetically valid and correctly chained, but wallets.balance stays 100.00
+    const error = await rejectionOf(
+      sql(
+        orm,
+        `insert into wallet_ledger_entries (id, wallet_id, transaction_id, direction, amount, currency, balance_before, balance_after, created_at)
+         values (?, ?, ?, 'CREDIT', 10.00, 'BRL', 100.00, 110.00, now())`,
+        [newId(), wallet.id, tx],
+      ),
+    );
+    expect(sqlState(error)).toBe(CHECK_VIOLATION);
+    const [row] = await sql<{ n: number }>(orm, 'select count(*)::int as n from wallet_ledger_entries where transaction_id = ?', [tx]);
+    expect(row?.n).toBe(0);
+  });
+
   test('entry currency must be the wallet currency', async () => {
     const { wallet } = await seedWallet(orm, '0.00');
     const win = await insertTx({ walletId: wallet.id, playerId: wallet.playerId, kind: 'WIN', amount: '5.00' });
