@@ -60,7 +60,11 @@ bun run test                # os três acima
 
 bun run check               # lint + typecheck + unitários
 bun run check:all           # lint + typecheck + todos os testes
+
+bun run test:report         # roda tudo e gera reports/test-report.html (status, duração, explicação e requisito de cada teste)
 ```
+
+O catálogo de **todos** os testes — o que cada um verifica, o cenário, o resultado esperado e o requisito/falha eliminatória do desafio que cobre — está em [`docs/TESTES.md`](docs/TESTES.md) (gerado de `scripts/test-report/catalog.ts` por `bun run docs:tests`). O relatório HTML traz no topo os totais e a tabela das falhas eliminatórias (§14) com os testes que cobrem cada uma, e tem filtro por categoria.
 
 Para começar do zero (o ledger bloqueia `DELETE`/`TRUNCATE`, então os testes nunca limpam tabelas; cada teste usa ids novos):
 

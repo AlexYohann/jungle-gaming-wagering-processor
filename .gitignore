@@ -9,3 +9,6 @@ dist/
 .remember/
 .github/copilot-instructions.md
 load-test-results/
+
+# HTML test report (bun run test:report)
+reports/

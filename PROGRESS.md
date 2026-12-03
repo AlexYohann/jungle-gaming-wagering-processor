@@ -2,6 +2,15 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
+## 🟢 Sessão 5 (2026-12-03) — catálogo e relatório de testes
+
+**Feito:**
+1. `docs/TESTES.md`: catálogo de todos os 272 testes (225 entradas; `test.each` descrito uma vez), por categoria → arquivo → describe, com o que verifica, cenário, resultado esperado e requisito/falha eliminatória coberta; matrizes "eliminatórias × testes" e "requisitos × testes". Gerado por `bun run docs:tests` a partir de `scripts/test-report/catalog.ts` (fonte única) e `scripts/test-report/requirements.ts`.
+2. `bun run test:report` (`scripts/test-report/run.ts`): roda unit/integração/concorrência com os mesmos timeouts de `bun run test`, lê o JUnit do Bun e gera `reports/test-report.html` (no `.gitignore`): totais, tabela das 8 falhas eliminatórias com os testes de cada uma e status, cada teste com status/duração/explicação/requisitos, filtro por categoria, "só falhas" e busca. Avisa se há teste sem catálogo, entrada sem teste, `docs/TESTES.md` desatualizado ou processo que falhou fora de um teste (hook). Sai com 1 se algo falhou.
+3. Execução: **272/272 passaram**, 8/8 eliminatórias cobertas e verdes, nenhuma divergência catálogo × testes.
+
+**Manutenção:** teste novo → adicionar entrada em `scripts/test-report/catalog.ts` e rodar `bun run docs:tests` (o relatório acusa se esquecer).
+
 ## 🟢 Resumo da sessão 4 (2026-12-03) — outbox publicada em lote
 
 **Feito:**
