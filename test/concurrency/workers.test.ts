@@ -14,7 +14,7 @@ import { SystemClock } from '../../src/infrastructure/system/SystemClock';
 import { assertLedgerInvariant, migratedOrm, newId, seedWallet, sql } from '../helpers/database';
 import { integrationConfig, requireInfra } from '../helpers/integrationEnv';
 import { freePort, spawnWorker, type WorkerProcess, workerStarted } from '../helpers/processes';
-import { createTestQueues, type Envelope, envelope, queueDepth, sendRaw, type TestQueues, wagerData } from '../helpers/sqs';
+import { consumeAll, createTestQueues, type Envelope, envelope, eventsOf, queueDepth, sendRaw, type TestQueues, wagerData } from '../helpers/sqs';
 import { waitFor } from '../helpers/waitFor';
 
 /**
@@ -225,6 +225,12 @@ describe('failures between commit and ack', () => {
     }, { timeoutMs: 30_000, intervalMs: 200 });
     // 300 BETs -> 300 WagerTransactionProcessed + 300 WalletBalanceChanged
     expect(await count('select count(*)::int as n from outbox_messages where aggregate_id in (?)', [ids])).toBe(600);
+    // ...and they really reached the events queue: every committed event, delivered once (a republish
+    // after the crash is deduplicated by eventId = MessageDeduplicationId)
+    const delivered = eventsOf(await consumeAll(sqs, queues.urls.walletEvents), ids);
+    const committed = await sql<{ id: string }>(orm, 'select id from outbox_messages where aggregate_id in (?)', [ids]);
+    expect(delivered).toHaveLength(600);
+    expect(new Set(delivered.map((event) => event.eventId))).toEqual(new Set(committed.map((row) => row.id)));
     await assertLedgerInvariant(orm);
   }, 120_000);
 });

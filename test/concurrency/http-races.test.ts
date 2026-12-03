@@ -141,7 +141,11 @@ describe('concurrency over three API instances', () => {
       return r;
     });
     await waitFor('the BET on wallet A to wait for the lock', async () => {
-      const [row] = await sql<{ n: number }>(orm, `select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+      const [row] = await sql<{ n: number }>(
+        orm,
+        `select count(*)::int as n from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%from "wallets"%for update%'`,
+      );
       return (row?.n ?? 0) >= 1 ? true : undefined;
     });
     const betB = await submit(instance(1), { ...b, kind: 'BET', money: brl('1.00') });
@@ -151,4 +155,41 @@ describe('concurrency over three API instances', () => {
     await holder;
     expect((await betA).status).toBe(201);
   });
+
+  test('no global lock anywhere in the unit of work: a transaction stalled AFTER taking its wallet lock does not delay another wallet', async () => {
+    const [a, b] = await Promise.all([createWallet(instance(0), '100.00'), createWallet(instance(0), '100.00')]);
+    // Test-only trigger: wallet A's BET sleeps inside its SQL transaction, after the wallet lock and
+    // after everything the use case does before inserting the transaction. Any global lock taken by
+    // the use case before that point (advisory, table lock, mutex) would be held during the sleep.
+    const name = `test_stall_${Bun.randomUUIDv7().replaceAll('-', '_')}`;
+    await sql(orm, `create function ${name}() returns trigger language plpgsql as $$
+      begin
+        if new.wallet_id = '${a.walletId}' then perform pg_sleep(3); end if;
+        return new;
+      end $$`);
+    await sql(orm, `create trigger ${name} before insert on wager_transactions for each row execute function ${name}()`);
+    try {
+      let aDone = false;
+      const betA = submit(instance(0), { ...a, kind: 'BET', money: brl('1.00') }).then((r) => {
+        aDone = true;
+        return r;
+      });
+      await waitFor('the BET on wallet A to stall inside its transaction', async () => {
+        const [row] = await sql<{ n: number }>(orm, `select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'`);
+        return (row?.n ?? 0) >= 1 ? true : undefined;
+      });
+      const started = performance.now();
+      const betsB = await Promise.all([1, 2].map((i) => submit(instance(i), { ...b, kind: 'BET', money: brl('1.00') })));
+      const elapsedMs = performance.now() - started;
+      expect(betsB.map((r) => r.status)).toEqual([201, 201]);
+      expect(aDone).toBe(false); // B finished while A was still inside its transaction
+      expect(elapsedMs).toBeLessThan(2000);
+      expect((await betA).status).toBe(201);
+    } finally {
+      await sql(orm, `drop trigger if exists ${name} on wager_transactions`);
+      await sql(orm, `drop function if exists ${name}()`);
+    }
+    expect(await balanceOf(a.walletId)).toEqual(brl('99.00'));
+    expect(await balanceOf(b.walletId)).toEqual(brl('98.00'));
+  }, 30_000);
 });

@@ -1,4 +1,5 @@
 import {
+  DeleteMessageBatchCommand,
   GetQueueAttributesCommand,
   type Message,
   ReceiveMessageCommand,
@@ -141,4 +142,30 @@ export async function receiveAll(sqs: SQSClient, queueUrl: string, waitSeconds =
     }),
   );
   return result.Messages ?? [];
+}
+
+/** Receives and deletes until a receive comes back empty; returns every message seen, in order. */
+export async function consumeAll(sqs: SQSClient, queueUrl: string): Promise<Message[]> {
+  const all: Message[] = [];
+  for (;;) {
+    const batch = await receiveAll(sqs, queueUrl, 1);
+    if (batch.length === 0) {
+      return all;
+    }
+    all.push(...batch);
+    await sqs.send(
+      new DeleteMessageBatchCommand({
+        QueueUrl: queueUrl,
+        Entries: batch.map((message, index) => ({ Id: String(index), ReceiptHandle: message.ReceiptHandle })),
+      }),
+    );
+  }
+}
+
+/** Integration events (outbox envelopes) of the given aggregates among `messages`. */
+export function eventsOf(messages: Message[], aggregateIds: readonly string[]): { eventId: string; eventType: string; aggregateId: string }[] {
+  const wanted = new Set(aggregateIds);
+  return messages
+    .map((message) => JSON.parse(message.Body ?? '{}') as { eventId: string; eventType: string; aggregateId: string })
+    .filter((event) => wanted.has(event.aggregateId));
 }
