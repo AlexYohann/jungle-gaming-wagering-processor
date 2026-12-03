@@ -9,7 +9,13 @@ import { WagerTransactionKind } from '../../domain/wagering/WagerTransactionKind
  */
 
 const identifier = z.string().min(1).max(255);
-const uuid = z.uuid();
+/**
+ * UUIDs are case-insensitive but compared as strings in the domain (and PostgreSQL returns them in
+ * lowercase): normalize at the edge so "0192F291-..." and "0192f291-..." are the same id and hash
+ * the same (DECISIONS-LOG D-026).
+ */
+export const UuidSchema = z.uuid().transform((value) => value.toLowerCase());
+const uuid = UuidSchema;
 
 export const MoneySchema = z.object({ amount: z.string(), currency: z.string() });
 

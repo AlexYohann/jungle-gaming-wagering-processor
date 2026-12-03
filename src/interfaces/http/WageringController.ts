@@ -10,11 +10,12 @@ import {
   parseWith,
   toWagerCommand,
   WagerTransactionDataSchema,
+  UuidSchema,
 } from '../contracts/wagerTransactionContract';
 import { correlationIdOf, header, type HttpRequest, type HttpResponse } from './httpTypes';
 import { type ErrorBody, outcomeStatus, presentOutcome, presentTransaction } from './presenters';
 
-const TransactionIdSchema = z.uuid();
+const TransactionIdSchema = UuidSchema;
 const ProviderParamsSchema = z.object({ providerId: z.string().min(1).max(255), externalTransactionId: z.string().min(1).max(255) });
 
 function failure(code: FailureCode, message: string, transactionId?: string): ErrorBody {

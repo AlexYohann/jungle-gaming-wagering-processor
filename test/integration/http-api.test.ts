@@ -154,6 +154,23 @@ describe('POST /wagering/transactions — idempotency', () => {
     expect(second.body.idempotentReplay).toBe(true);
   });
 
+  test('UUIDs are case-insensitive: an uppercase walletId/playerId is the same wallet and the same payload', async () => {
+    const upperPlayer = Bun.randomUUIDv7().toUpperCase();
+    const created = await api.post('/wallets', { playerId: upperPlayer, initialBalance: brl('100.00') });
+    expect(created.status).toBe(201);
+    expect(created.body.playerId).toBe(upperPlayer.toLowerCase());
+    const walletId = String(created.body.id);
+    const externalTransactionId = `tx-${Bun.randomUUIDv7()}`;
+    const upper = { playerId: upperPlayer, walletId: walletId.toUpperCase(), externalTransactionId, kind: 'BET', money: brl('30.00') };
+    const first = await submit(api, upper);
+    expect(first.status).toBe(201);
+    expect(first.body.balance).toEqual(brl('70.00'));
+    const lower = await submit(api, { ...upper, playerId: upperPlayer.toLowerCase(), walletId });
+    expect(lower.status).toBe(200);
+    expect(lower.body.idempotentReplay).toBe(true);
+    expect((await api.get(`/wallets/${walletId.toUpperCase()}`)).body.balance).toEqual(brl('70.00'));
+  });
+
   test('same key with a different payload is 409 IDEMPOTENCY_CONFLICT, not a replay', async () => {
     const wallet = await createWallet(api, '100.00');
     const externalTransactionId = `tx-${Bun.randomUUIDv7()}`;

@@ -158,3 +158,8 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 
 - Dentro de um lote, eventos de uma mesma wallet são publicados em ordem; se um falha, só ele recebe `scheduleRetry` (backoff de 1s) e os seguintes da mesma wallet continuam com o lease (30s), então são republicados depois dele. Entre publishers diferentes a ordem por wallet é **best effort**; consumidores devem usar `eventId` (dedup) e `walletVersion` (ordem) — documentado como at-least-once + dedupe.
 - O claim (lease) é uma transação curta separada da publicação: nenhuma transação SQL fica aberta durante chamadas ao SQS.
+
+## D-026 — UUIDs normalizados para minúsculas na borda (Fase 10)
+
+- **Achado da revisão:** `z.uuid()` aceita maiúsculas, o Postgres devolve uuids em minúsculas e o domínio compara ids como string. Um `walletId` em maiúsculas gerava 500 (invariante violada) e um `playerId` em maiúsculas gerava `REJECTED PLAYER_WALLET_MISMATCH` permanente.
+- **Decisão (mais simples):** o contrato compartilhado HTTP/SQS (`UuidSchema`) aceita qualquer caixa e normaliza para minúsculas antes de criar o comando. Assim o hash do payload é o mesmo para as duas grafias (são o mesmo id) e o replay funciona. Vale para `playerId`, `walletId` e ids de rota.
