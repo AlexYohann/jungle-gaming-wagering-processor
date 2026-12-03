@@ -2,7 +2,16 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
-## 🟢 Resumo da sessão autônoma (2026-12-03)
+## 🟡 Resumo da sessão autônoma 2 (2026-12-03, em andamento)
+
+**Feito nesta sessão:** (1) shutdown gracioso sai com código 0 (API e worker; teste atualizado); (2) Fase 8 concluída (métricas de lock timeout/deadlock/serialização/version conflict, logs do Nest em JSON, `test/integration/observability.test.ts`); (3) Fase 9 concluída (`README.md`, `ARCHITECTURE.md`, `scripts/send-wager-message.ts`). `bun run check:all` verde: 258 testes.
+
+**Em andamento:** Fase 10 — 4 revisores independentes (somente leitura) lançados: (a) correção financeira/schema, (b) concorrência/idempotência, (c) mensageria/falhas, (d) qualidade dos testes. Se a sessão for interrompida aqui, relançar os revisores (prompts descritos na seção da Fase 10) e seguir.
+
+**Próximo passo:** verificar cada achado, corrigir ELIMINATÓRIOS/IMPORTANTES, rodar a suíte do zero (`docker compose down -v && up`), registrar achados aqui; depois Fase 11 (`docs/DEFESA.md`).
+
+<details><summary>Resumo da sessão autônoma 1</summary>
+
 
 **Feito:** Fases 3, 4, 5, 6 e 7 completas, cada uma com commit próprio (`feat(fase-3)` … `test(fase-7)`). `bun run check:all` verde: lint + typecheck + **253 testes** (155 unitários, 89 de integração, 9 de concorrência), sem `skip`, sem mock de Postgres/SQS. A suíte de concorrência rodou 3× seguidas sem falha. A stack Docker (`api` + 3 `worker`) foi reconstruída e testada com `curl`; os workers drenam a outbox.
 
@@ -19,6 +28,8 @@
 - ~~Com `enableShutdownHooks`, o processo termina com 143~~ → corrigido: `enableShutdownHooks(['SIGTERM','SIGINT'], { useProcessExit: true })` em `src/bootstrap/startNestProcess.ts`; API e worker saem com 0 após o close gracioso (`test/integration/worker-shutdown.test.ts`).
 
 **Próximo passo:** Fase 8 (observabilidade). Já existe: logs JSON (pino) com `correlationId`/`messageId`/`transactionId`/`walletId`/`providerId`, `/metrics` com transações por status, duplicatas, conflitos de idempotência, retries, DLQ, outbox lag, latência, espera do lock. Falta: ligar `wagering_lock_conflicts_total` aos casos de `lock_timeout`/deadlock/version conflict (hoje só conta `unique_race`), passar os logs internos do Nest para JSON, revisar campos de log. Depois: Fases 9 (README/ARCHITECTURE), 10 (revisão final com `docker compose down -v && up`) e 11 (DEFESA.md).
+
+</details>
 
 ---
 
