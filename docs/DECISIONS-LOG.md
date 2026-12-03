@@ -172,3 +172,12 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 - **DLQ inacessível:** o envio para a DLQ que falha não derruba mais o worker; a mensagem venenosa volta para retry e a redrive policy a leva à DLQ depois.
 - **Schema (migration `Migration20261203000001LedgerCommitChecks`):** "saldo = ledger" agora também é verificado no commit quando só o ledger recebe INSERT; o trigger de encadeamento trava a linha da wallet (`FOR NO KEY UPDATE`).
 - **Compose:** `restart: unless-stopped` em `api` e `worker` (um worker que sobe com o SQS fora sai e volta sozinho).
+
+## D-028 — Testes de corrida restantes e teste de carga (pós-Fase 11)
+
+- **Corridas que o lock não serializa** (`test/concurrency/idempotency-races.test.ts`): para tornar a corrida de unique **certa** e não só provável, o teste instala (e remove no `finally`) um trigger de teste `BEFORE INSERT` em `wager_transactions` que faz `pg_sleep` só para as keys do teste. Assim todos os concorrentes passam pela leitura "já existe?" antes de qualquer commit. É a mesma técnica do teste "sem lock global". O teste confere a métrica `unique_race` somada nas 3 APIs, para provar que o caminho 23505 → releitura foi exercitado. Desligar o retry (`MAX_ATTEMPTS = 1`) faz o teste falhar com 500.
+- **`test:load` roda contra a stack do Docker Compose** (1 api + 3 workers), não contra processos criados pelo script: mede a topologia entregue. Modelo *closed loop* (64 VUs), simples e reprodutível. A limitação (*coordinated omission*) está documentada.
+- **Outbox lag medido no Postgres** (amostragem de `min(occurred_at)` pendente e distribuição de `published_at − occurred_at`), não pela métrica `wagering_outbox_lag_seconds`: a porta dos workers não é publicada e o banco dá a distribuição completa.
+- **Emulador reiniciado antes de cada execução documentada:** o MiniStack degrada com o uso (155,8 → 48,5 msg/s no mesmo cenário, sem mudar nada no sistema). Reiniciar dá uma linha de base reprodutível; as duas condições estão registradas em `docs/LOAD-TEST.md`.
+- **Gargalo da outbox registrado, não corrigido:** publicar em lote (`SendMessageBatch` + `UPDATE` único) é a melhoria óbvia, mas muda um componente já testado e revisado. Fica como limitação (ARCHITECTURE §19).
+

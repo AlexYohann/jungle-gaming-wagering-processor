@@ -55,7 +55,7 @@ bun run infra:up            # postgres + sqs + filas (não precisa da stack inte
 
 bun run test:unit           # 155 testes de domínio/aplicação, sem Docker
 bun run test:integration    # 101 testes contra Postgres e SQS reais
-bun run test:concurrency    # 10 cenários com paralelismo real e vários processos
+bun run test:concurrency    # 13 cenários com paralelismo real e vários processos
 bun run test                # os três acima
 
 bun run check               # lint + typecheck + unitários
@@ -69,6 +69,15 @@ docker compose down -v && bun run infra:up && bun run test
 ```
 
 Os testes de concorrência sobem processos reais (`bun src/main.api.ts` e `bun src/main.worker.ts`), matam workers com `SIGKILL` e usam injeção de falha **só de teste** (`FAULT_INJECTION=crash_after_commit_before_ack` / `crash_after_publish_before_mark`). Ao fim de cada suíte, `assertLedgerInvariant()` confere, para **todas** as wallets do banco, `balance == Σ CREDIT − Σ DEBIT`.
+
+## Teste de carga
+
+```bash
+docker compose up -d --build --wait   # a stack inteira (api + 3 workers)
+bun run test:load                     # ~4 min: HTTP misto, hot wallet e dreno SQS
+```
+
+Mede throughput, p50/p95/p99, taxa de erro, conflitos de concorrência e outbox lag, e confere as invariantes do ledger no fim (sai com 1 se alguma falhar). Ambiente, metodologia, resultados e análise, inclusive as limitações de rodar tudo numa máquina só em WSL2: [`docs/LOAD-TEST.md`](docs/LOAD-TEST.md). Resumo: ~300–350 req/s no cenário misto (p99 250–295 ms) e ~150–170 req/s numa única wallet quente, com 0% de erro e as invariantes intactas. O gargalo encontrado é a vazão do publisher da outbox (atraso de até ~2 min sob carga sustentada).
 
 ## Outros comandos
 

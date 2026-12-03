@@ -30,7 +30,7 @@ Escrito para quem vai apresentar e responder perguntas. Cada resposta aponta **o
 
 **Stack:** Bun, TypeScript estrito, NestJS, MikroORM, PostgreSQL 16, SQS (emulador MiniStack), Docker Compose. Dinheiro é `bigint` em centavos no código e `numeric(20,2)` no banco, **nunca `number`**.
 
-**Números:** 266 testes — 155 unitários, 101 de integração e 10 de concorrência. Integração e concorrência rodam contra Postgres e SQS **reais**. Nos testes de concorrência há 3 processos de API e 3 de worker, `SIGKILL` e injeção de falha. A revisão independente (4 revisores) não achou nenhuma falha eliminatória; os achados e as correções estão em `PROGRESS.md` (Fase 10).
+**Números:** 269 testes — 155 unitários, 101 de integração e 13 de concorrência. Teste de carga (`bun run test:load`, `docs/LOAD-TEST.md`): ~300–350 req/s no cenário misto com 0% de erro; gargalo conhecido na vazão da outbox. Integração e concorrência rodam contra Postgres e SQS **reais**. Nos testes de concorrência há 3 processos de API e 3 de worker, `SIGKILL` e injeção de falha. A revisão independente (4 revisores) não achou nenhuma falha eliminatória; os achados e as correções estão em `PROGRESS.md` (Fase 10).
 
 ---
 
@@ -78,7 +78,7 @@ O da época. A transação guarda `result_balance` (o saldo observado no process
 
 **10. E se duas requisições com a mesma key chegarem ao mesmo tempo?**
 Se apontam para a mesma wallet, o lock serializa: a segunda vê a primeira e vira replay. Se apontam para wallets diferentes, o `UNIQUE` do banco barra a segunda (23505); o use case refaz a transação uma vez e então enxerga a vencedora → replay ou conflito, nunca 500.
-→ `ProcessWagerTransaction.execute` (`MAX_ATTEMPTS = 2`), métrica `lock_conflicts{kind="unique_race"}`.
+→ `ProcessWagerTransaction.execute` (`MAX_ATTEMPTS = 2`), métrica `lock_conflicts{kind="unique_race"}`. Teste: `test/concurrency/idempotency-races.test.ts`. Ele manda a mesma key para 12 wallets ao mesmo tempo (1×201, 11×409, um único débito, métrica `unique_race` > 0), a mesma operação por HTTP e SQS juntos e `POST /wallets` concorrente. Com o retry desligado, o teste falha com 500.
 
 **11. A idempotência está em memória?**
 Não. Tudo está no Postgres (unique key + inbox). Os testes reiniciam processos e matam workers com `SIGKILL`, e nada duplica.
@@ -146,7 +146,8 @@ Não vale pontos, então ficou só o ponto de extensão: `ProviderAuthGuard` no-
 
 ### Perguntas de bônus (se sobrar tempo)
 
-- **"Tem limitação?"** Sim, e está escrita (`ARCHITECTURE.md` §19). Ordem de eventos por wallet é *best effort* (o consumidor ordena por `walletVersion`); inbox e outbox não têm limpeza; não há teste de carga; o emulador SQS não é a AWS.
+- **"Tem limitação?"** Sim, e está escrita (`ARCHITECTURE.md` §19). Ordem de eventos por wallet é *best effort* (o consumidor ordena por `walletVersion`); inbox e outbox não têm limpeza; o emulador SQS não é a AWS; sob carga sustentada a outbox atrasa até ~2 min porque publica um evento por chamada (`docs/LOAD-TEST.md`).
+- **"E desempenho?"** `bun run test:load` (`docs/LOAD-TEST.md`): ~300–350 req/s no cenário misto (p99 ~250–295 ms) e ~150–170 req/s numa única wallet (~6 ms de seção crítica), com 0% de erro e invariantes conferidas no fim. Tudo numa máquina só, em WSL2: a API (um processo) e o emulador SQS saturam antes do Postgres. Os números servem para achar o gargalo, não como capacidade de produção.
 - **"Como vocês acharam bugs?"** Quatro revisores independentes, cada um com uma área. Acharam, por exemplo, que um envio falho para a DLQ derrubava o worker e que UUID em maiúsculas dava 500. Ambos foram corrigidos com testes que falham sem a correção (`PROGRESS.md`, Fase 10).
 - **"Os testes de concorrência são paralelos de verdade?"** Sim. `Promise.all` sobre HTTP real distribuído entre 3 processos `bun src/main.api.ts`, e 3 processos `bun src/main.worker.ts` reais (`test/helpers/processes.ts`). O teste da hot wallet mostra 50 saldos observados distintos.
 

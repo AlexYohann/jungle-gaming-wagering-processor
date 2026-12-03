@@ -2,7 +2,29 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
-## 🟢 Resumo da sessão autônoma 2 (2026-12-03)
+## 🟢 Resumo da sessão 3 (2026-12-03)
+
+**Feito:**
+1. **3 testes de corrida que faltavam** (`test/concurrency/idempotency-races.test.ts`, 3 APIs + 3 workers reais, Postgres/SQS reais):
+   - mesma `Idempotency-Key` em 12 wallets **diferentes** ao mesmo tempo → 1×201, 11×409 `IDEMPOTENCY_CONFLICT` (todas apontando para a vencedora), 1 transação, 1 débito, métrica `unique_race` > 0. Retry posterior do perdedor = 409, do vencedor = replay 200;
+   - a mesma operação por **HTTP e SQS juntos** (×10 wallets) → 1 transação e 1 débito por operação, saldo 75,00, HTTP recebe a mesma transação (201 ou replay 200), fila drenada; replays do worker + replays HTTP = 10;
+   - `POST /wallets` 20× concorrente para o mesmo `playerId`+BRL → 1×201, 19×409 `WALLET_ALREADY_EXISTS`, 1 wallet, 1 OPENING, 1 lançamento; USD para o mesmo player continua permitido.
+   - A corrida de unique é **forçada** por um trigger de teste com `pg_sleep` (D-028). Prova de que o teste pega regressão: com `MAX_ATTEMPTS = 1` ele falha com 500 (verificado e revertido).
+2. **`bun run test:load`** (`scripts/load-test.ts`) + **`docs/LOAD-TEST.md`**: ambiente, metodologia, throughput, p50/p95/p99, taxa de erro, conflitos, outbox lag, invariantes, análise e limitações (WSL2, máquina única, emulador). JSON das execuções em `docs/load-test/`.
+   - http-mixed (64 VUs): **295–347 req/s**, p99 252–294 ms, **0% de erro**; hot wallet: **152–168 req/s** (~6 ms de seção crítica), 0 erro, 0 lock timeout/deadlock; SQS: 3000 msgs + 300 reentregas → exatamente 3000 débitos.
+   - **Achado:** a outbox publica ~270–290 eventos/s contra ~600–700/s gerados → atraso de até ~2,5 min sob carga sustentada (drenado depois, nada perdido). Documentado como limitação (ARCHITECTURE §19); a melhoria (`SendMessageBatch` + marcação em lote) **não** foi implementada.
+   - **Achado:** o emulador MiniStack degrada com o uso (155,8 → 48,5 msg/s no mesmo cenário); por isso as execuções documentadas reiniciam o emulador antes.
+   - Bug no **próprio script** encontrado e corrigido antes das execuções oficiais: o REFUND sorteava outro `roundId` (todos viravam 422 `REFERENCE_MISMATCH`). O relatório agora agrupa os 422 por `failureCode`.
+3. README (seção "Teste de carga", contagens), ARCHITECTURE (§17 e §19), DEFESA (números, pergunta 10, pergunta bônus de desempenho) e DECISIONS-LOG **D-028**.
+
+**Suíte:** `docker compose down -v && up --build --wait` + `bun run check:all` verde: **269 testes** (155 unitários, 101 integração, 13 concorrência). Concorrência rodada mais 2× sem falha.
+
+**Quebrado:** nada conhecido.
+
+**Para você revisar:** D-028 (técnica do trigger de teste; emulador reiniciado antes das execuções de carga; gargalo da outbox documentado em vez de corrigido).
+
+<details><summary>Resumo da sessão autônoma 2</summary>
+
 
 **Feito:** todas as fases (0–11) concluídas.
 1. Shutdown gracioso por SIGTERM sai com **código 0** (API e worker), com teste.
@@ -19,10 +41,12 @@
 - **D-026** UUIDs normalizados para minúsculas na borda (o hash trata `ABC…` e `abc…` como o mesmo payload).
 - **D-027** decisões da revisão: ordem de eventos por wallet é *best effort* mesmo com um publisher (doc corrigida, código não mudou); chave já usada + wallet inexistente → 409; resto do grupo FIFO devolvido depois de um retry; DLQ inacessível → retry; nova migration `Migration20261203000001LedgerCommitChecks` (não editei a inicial); `restart: unless-stopped` no compose.
 - Achados MENORES deixados como limitação documentada (ARCHITECTURE §19): `messageId` reutilizado pelo produtor para outra operação é tratado como duplicata (log diz "wallet inexistente"); overflow ≥ 10^18 dá 500; triggers desligáveis por superusuário; sem timeout de requisição no cliente SQS.
-- Testes sugeridos pelo revisor e **não escritos**: corrida de insert por unique (mesma key em wallets diferentes ao mesmo tempo), HTTP + SQS simultâneos com a mesma key, `POST /wallets` concorrente.
+- ~~Testes sugeridos pelo revisor e não escritos~~ → escritos na sessão 3 (`test/concurrency/idempotency-races.test.ts`).
 - Um incidente durante a verificação: ao provar que o novo teste de schema falha sem a migration, um lançamento inválido foi commitado no banco **de teste** `wagering_test`; resetei só esse banco (`migrate:reset` + `up`). Depois disso o `docker compose down -v` recriou tudo e a suíte passou do zero.
 
-**Próximo passo (opcional):** `bun run test:load` (diferencial do desafio) e os 3 testes de corrida acima.
+~~**Próximo passo (opcional):** `bun run test:load` e os 3 testes de corrida~~ → feitos na sessão 3.
+
+</details>
 
 <details><summary>Resumo da sessão autônoma 1</summary>
 
@@ -233,7 +257,7 @@ Quatro revisores com contexto limpo e **somente leitura**, em paralelo, cada um 
 - (c) sem timeout no cliente SQS / `PollingLoop.stop` sem prazo: seguro pelo lease; documentado.
 - (c)(b) erro não classificado no worker de PENDING_REFERENCE vira `FAILED`: decisão D-012; nenhum cenário concreto encontrado; documentado.
 - (c) leases com relógio da aplicação: no pior caso publicação duplicada, que é segura; descartado.
-- (b) testes de corrida de insert (unique race), HTTP+SQS simultâneos com a mesma key e `POST /wallets` concorrente: código revisado e considerado correto pelo revisor; **testes não escritos** (MENOR, ficou para depois).
+- (b) testes de corrida de insert (unique race), HTTP+SQS simultâneos com a mesma key e `POST /wallets` concorrente: ~~não escritos~~ → **escritos na sessão 3** (`test/concurrency/idempotency-races.test.ts`).
 - (d) menores não alterados: `published[0] > 0 && published[1] > 0` no teste 6 e `freePort` com corrida (risco de flake, não de falso positivo); suítes com efeito global (drenagem da outbox, `migrations` derruba o schema de teste) — seguras porque o bun roda arquivos em sequência; asserções `>= 2` e backoff medido por relógio.
 
 **Suíte do zero:** `docker compose down -v && docker compose up -d --build --wait` (init exit 0, api + 3 workers healthy) → `bun run check:all` verde: **266 testes** (155 unitários, 101 integração, 10 concorrência); concorrência repetida 2× extra sem falha.
@@ -243,11 +267,12 @@ Quatro revisores com contexto limpo e **somente leitura**, em paralelo, cada um 
 - [x] Roteiro executado contra a stack recriada do zero: todas as saídas conferem (201/422 no cenário 100/80/80, replay 200, conflito 409, `DELETE`/`UPDATE` recusados pelo banco, redelivery SQS deduplicada pela inbox, REFUND antes da BET liquidado, reconciliação consistente, métricas)
 
 ### Opcional
-- [ ] `bun run test:load` — não feito
+- [x] `bun run test:load` — `scripts/load-test.ts`, análise em `docs/LOAD-TEST.md`, execuções em `docs/load-test/` (sessão 3)
+- [x] 3 testes de corrida sugeridos na revisão — `test/concurrency/idempotency-races.test.ts` (sessão 3)
 
 ## Problemas conhecidos / não verificado
 - ~~Logs internos do Nest em texto~~ → corrigido: `PinoNestLogger` (`src/infrastructure/observability/logger.ts`); o teste de shutdown exige zero linhas não-JSON.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Fase 8 — Observabilidade** (a maior parte já existe: logs JSON com pino, métricas e `/metrics`; falta unificar os logs internos do Nest em JSON, revisar campos de log e métricas de lock).
+Todas as fases e os opcionais planejados estão feitos. Candidato natural, se houver tempo: publicação da outbox em lote (`SendMessageBatch` + `UPDATE` único por lote), o gargalo medido em `docs/LOAD-TEST.md`, seguida de nova execução do `test:load` para comparar.

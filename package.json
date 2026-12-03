@@ -20,7 +20,8 @@
     "queues:create": "bun scripts/create-queues.ts",
     "start:api": "bun src/main.api.ts",
     "start:worker": "bun src/main.worker.ts",
-    "test:concurrency": "bun test --timeout 120000 test/concurrency"
+    "test:concurrency": "bun test --timeout 120000 test/concurrency",
+    "test:load": "bun scripts/load-test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

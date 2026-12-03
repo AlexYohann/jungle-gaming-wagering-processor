@@ -1,0 +1,355 @@
+{
+  "runId": "mx7m9ji8",
+  "environment": {
+    "date": "2026-12-03T13:54:47.246Z",
+    "cpu": "AMD Ryzen 7 5700X3D 8-Core Processor",
+    "logicalCpus": 16,
+    "memoryGiB": 15.6,
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "bun": "1.4.5",
+    "docker": "29.10.1",
+    "postgres": "PostgreSQL 16.16",
+    "services": [
+      "api",
+      "postgres",
+      "sqs",
+      "worker",
+      "worker",
+      "worker"
+    ],
+    "settings": {
+      "BASE_URL": "http://localhost:3000",
+      "DURATION_S": 30,
+      "WARMUP_S": 5,
+      "VUS": 64,
+      "WALLETS": 200,
+      "SQS_MESSAGES": 3000,
+      "apiDbPoolMax": "DB_POOL_MAX default (10)"
+    }
+  },
+  "scenarios": {
+    "http-mixed": "skipped",
+    "http-hot": {
+      "skipped": true,
+      "byStatus": {},
+      "check": {
+        "processedBets": "0",
+        "ledgerDebits": "0",
+        "expectedBalance": "1000000.00",
+        "actualBalance": "1000000.00",
+        "version": 1,
+        "ok": true
+      }
+    },
+    "sqs-drain": {
+      "messages": 3000,
+      "redeliveriesSent": 300,
+      "enqueueSeconds": 3.14,
+      "settledTransactions": 3000,
+      "ledgerDebits": 3000,
+      "drainSeconds": 19.25,
+      "throughputPerSecond": 155.8,
+      "endToEndLatencyMs": {
+        "p50": 8933,
+        "p95": 15656,
+        "p99": 16279,
+        "max": 16697
+      },
+      "workers": {
+        "duplicates": {
+          "wagering_duplicates_detected_total{kind=\"inbox_redelivery\"}": 300,
+          "wagering_duplicates_detected_total{kind=\"idempotency_replay\"}": 300
+        },
+        "lockConflicts": {},
+        "lockWaitP99": "≤ 25 ms",
+        "processingP99": "≤ 100 ms",
+        "retries": {},
+        "dlq": {}
+      },
+      "outboxLagSampledSeconds": {
+        "p50": 0.189,
+        "p95": 0.303,
+        "max": 0.497
+      },
+      "postgres": {
+        "deadlocks": 0,
+        "rollbacks": 0
+      }
+    }
+  },
+  "outbox": {
+    "eventsOfThisRun": 6202,
+    "pendingAtEnd": 0,
+    "publishDelayMs": {
+      "p50": 187,
+      "p95": 339,
+      "p99": 453,
+      "max": 605
+    },
+    "lagSampledSeconds": {
+      "p50": 0.189,
+      "p95": 0.303,
+      "max": 0.497
+    },
+    "lagTimeline": [
+      {
+        "at": 0,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 0.5,
+        "lagSeconds": 0.13,
+        "pending": 75
+      },
+      {
+        "at": 1,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 1.5,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 2,
+        "lagSeconds": 0.392,
+        "pending": 58
+      },
+      {
+        "at": 2.5,
+        "lagSeconds": 0.237,
+        "pending": 60
+      },
+      {
+        "at": 3,
+        "lagSeconds": 0.497,
+        "pending": 78
+      },
+      {
+        "at": 3.5,
+        "lagSeconds": 0.3,
+        "pending": 35
+      },
+      {
+        "at": 4.1,
+        "lagSeconds": 0.1,
+        "pending": 60
+      },
+      {
+        "at": 4.6,
+        "lagSeconds": 0.204,
+        "pending": 60
+      },
+      {
+        "at": 5.1,
+        "lagSeconds": 0.23,
+        "pending": 50
+      },
+      {
+        "at": 5.6,
+        "lagSeconds": 0.122,
+        "pending": 40
+      },
+      {
+        "at": 6.1,
+        "lagSeconds": 0.185,
+        "pending": 47
+      },
+      {
+        "at": 6.6,
+        "lagSeconds": 0.197,
+        "pending": 41
+      },
+      {
+        "at": 7.1,
+        "lagSeconds": 0.189,
+        "pending": 59
+      },
+      {
+        "at": 7.6,
+        "lagSeconds": 0.185,
+        "pending": 50
+      },
+      {
+        "at": 8.1,
+        "lagSeconds": 0.178,
+        "pending": 50
+      },
+      {
+        "at": 8.6,
+        "lagSeconds": 0.266,
+        "pending": 58
+      },
+      {
+        "at": 9.1,
+        "lagSeconds": 0.18,
+        "pending": 66
+      },
+      {
+        "at": 9.6,
+        "lagSeconds": 0.195,
+        "pending": 66
+      },
+      {
+        "at": 10.1,
+        "lagSeconds": 0.214,
+        "pending": 50
+      },
+      {
+        "at": 10.6,
+        "lagSeconds": 0.283,
+        "pending": 61
+      },
+      {
+        "at": 11.1,
+        "lagSeconds": 0.228,
+        "pending": 72
+      },
+      {
+        "at": 11.6,
+        "lagSeconds": 0.194,
+        "pending": 74
+      },
+      {
+        "at": 12.1,
+        "lagSeconds": 0.189,
+        "pending": 69
+      },
+      {
+        "at": 12.6,
+        "lagSeconds": 0.118,
+        "pending": 60
+      },
+      {
+        "at": 13.1,
+        "lagSeconds": 0.121,
+        "pending": 60
+      },
+      {
+        "at": 13.6,
+        "lagSeconds": 0.115,
+        "pending": 60
+      },
+      {
+        "at": 14.1,
+        "lagSeconds": 0.222,
+        "pending": 62
+      },
+      {
+        "at": 14.6,
+        "lagSeconds": 0.211,
+        "pending": 54
+      },
+      {
+        "at": 15.1,
+        "lagSeconds": 0.262,
+        "pending": 43
+      },
+      {
+        "at": 15.6,
+        "lagSeconds": 0.168,
+        "pending": 40
+      },
+      {
+        "at": 16.1,
+        "lagSeconds": 0.132,
+        "pending": 60
+      },
+      {
+        "at": 16.6,
+        "lagSeconds": 0.256,
+        "pending": 51
+      },
+      {
+        "at": 17.1,
+        "lagSeconds": 0.211,
+        "pending": 71
+      },
+      {
+        "at": 17.6,
+        "lagSeconds": 0.239,
+        "pending": 50
+      },
+      {
+        "at": 18.1,
+        "lagSeconds": 0.272,
+        "pending": 54
+      },
+      {
+        "at": 18.6,
+        "lagSeconds": 0.237,
+        "pending": 62
+      },
+      {
+        "at": 19.1,
+        "lagSeconds": 0.189,
+        "pending": 48
+      },
+      {
+        "at": 19.6,
+        "lagSeconds": 0.192,
+        "pending": 50
+      },
+      {
+        "at": 20.1,
+        "lagSeconds": 0.172,
+        "pending": 59
+      },
+      {
+        "at": 20.6,
+        "lagSeconds": 0.303,
+        "pending": 39
+      },
+      {
+        "at": 21.1,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 21.6,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 22.1,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 22.6,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 23.1,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 23.6,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 24.1,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 24.6,
+        "lagSeconds": 0,
+        "pending": 0
+      }
+    ]
+  },
+  "invariants": {
+    "walletsChecked": 101,
+    "ledgerMismatches": 0,
+    "negativeBalances": 0,
+    "reconciliationEndpointConsistent": true,
+    "hotWallet": true,
+    "sqsExactlyOnce": true
+  }
+}
