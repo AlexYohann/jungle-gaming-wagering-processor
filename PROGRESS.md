@@ -2,6 +2,26 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
+## 🟢 Resumo da sessão autônoma (2026-12-03)
+
+**Feito:** Fases 3, 4, 5, 6 e 7 completas, cada uma com commit próprio (`feat(fase-3)` … `test(fase-7)`). `bun run check:all` verde: lint + typecheck + **253 testes** (155 unitários, 89 de integração, 9 de concorrência), sem `skip`, sem mock de Postgres/SQS. A suíte de concorrência rodou 3× seguidas sem falha. A stack Docker (`api` + 3 `worker`) foi reconstruída e testada com `curl`; os workers drenam a outbox.
+
+**Quebrado:** nada conhecido.
+
+**Para revisar (decisões que tomei sozinho, todas em `docs/DECISIONS-LOG.md`):**
+- **D-021** garantias extras no schema: trigger de encadeamento do ledger + trigger de constraint **diferida** que exige `wallets.balance` = último `balance_after` no commit; `TRUNCATE` do ledger bloqueado. Por isso os testes nunca limpam tabelas (usam ids novos).
+- **D-022** mapeamento HTTP (201/200 replay/202/400/404/409/422/503+`Retry-After`) e formato dos corpos; id de rota malformado → 400.
+- **D-023** `WALLET_NOT_FOUND` via SQS: ack e inbox marcada → reenviar o **mesmo** `messageId` devolve o mesmo resultado. Alternativa seria não gravar a inbox nesse caso; escolhi o mais simples.
+- **D-024** mensagens venenosas vão **direto** para a DLQ (SendMessage explícito); erros transitórios e inesperados usam backoff na visibilidade e a redrive policy.
+- **D-012** `FAILED` só é usado pelo worker de PENDING_REFERENCE quando o reprocessamento falha de forma não transitória.
+- **D-025** ordem de eventos por wallet é best effort entre publishers concorrentes (consumidor usa `eventId` + `walletVersion`).
+- A migration inicial foi editada no lugar para adicionar `result_currency` (ainda não estava publicada). Se algum banco local tiver a versão antiga: `bun run migrate:reset && bun run migrate:up` (ou `docker compose down -v`).
+- Com `enableShutdownHooks`, o processo termina com 143 depois do close gracioso (o Nest re-emite o SIGTERM), não com 0.
+
+**Próximo passo:** Fase 8 (observabilidade). Já existe: logs JSON (pino) com `correlationId`/`messageId`/`transactionId`/`walletId`/`providerId`, `/metrics` com transações por status, duplicatas, conflitos de idempotência, retries, DLQ, outbox lag, latência, espera do lock. Falta: ligar `wagering_lock_conflicts_total` aos casos de `lock_timeout`/deadlock/version conflict (hoje só conta `unique_race`), passar os logs internos do Nest para JSON, revisar campos de log. Depois: Fases 9 (README/ARCHITECTURE), 10 (revisão final com `docker compose down -v && up`) e 11 (DEFESA.md).
+
+---
+
 ## Ordem de execução
 
 Fase 0 → Fase 2 → Fase 1 → 3 → … → 11. A Fase 2 veio antes da 1 porque o Docker ainda não estava disponível (D-001). Desde 2026-12-02 o projeto roda no WSL2 com Docker (D-020).
