@@ -79,9 +79,12 @@ export class WorkerRuntime implements OnApplicationBootstrap, BeforeApplicationS
         leaseMs: config.outbox.leaseMs,
         afterPublish:
           config.faultInjection === 'crash_after_publish_before_mark'
-            ? (message) => {
+            ? (published) => {
                 // Test-only: die exactly between the publish and the published mark.
-                this.logger.warn('FAULT INJECTION: crashing after publish, before mark', { eventId: message.id });
+                this.logger.warn('FAULT INJECTION: crashing after publish, before mark', {
+                  eventId: published[0]?.id,
+                  eventIds: published.map((m) => m.id).join(','),
+                });
                 process.exit(137);
               }
             : undefined,

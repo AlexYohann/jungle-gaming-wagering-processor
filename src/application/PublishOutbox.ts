@@ -1,6 +1,6 @@
 import type { OutboxMessage } from '../domain/messaging/OutboxMessage';
 import type { Clock } from '../domain/shared/Clock';
-import type { EventPublisher } from './ports/EventPublisher';
+import { type EventPublisher, MAX_PUBLISH_BATCH, type PublishFailure } from './ports/EventPublisher';
 import type { UnitOfWork } from './ports/repositories';
 import type { AppLogger, AppMetrics } from './ports/telemetry';
 
@@ -12,8 +12,8 @@ export interface PublishOutboxDeps {
   metrics: AppMetrics;
   batch: number;
   leaseMs: number;
-  /** Test hook, called right after a successful publish and before it is marked (fault injection). */
-  afterPublish?: ((message: OutboxMessage) => void) | undefined;
+  /** Test hook, called right after a batch call with the messages it published, before they are marked (fault injection). */
+  afterPublish?: ((published: readonly OutboxMessage[]) => void) | undefined;
 }
 
 /**
@@ -22,13 +22,15 @@ export interface PublishOutboxDeps {
  *
  * 1. claim: one short transaction leases a batch (`FOR UPDATE SKIP LOCKED` + `locked_until`), so N
  *    publishers share the outbox without taking the same rows;
- * 2. publish each event (outside any SQL transaction);
- * 3. mark it published, or schedule a retry with backoff on failure.
+ * 2. publish it in chunks of up to 10 (`SendMessageBatch`), oldest first, outside any SQL transaction;
+ * 3. after each chunk, one transaction marks the messages the broker confirmed (a single UPDATE) and
+ *    schedules a retry with backoff for the ones it rejected (partial failure) or for the whole chunk
+ *    when the call itself failed.
  * A crash between 2 and 3 republishes after the lease expires: at-least-once, deduplicated by eventId.
- * Within a batch, a failure stops the rest of that aggregate's events (they are not published out of
- * order in this cycle). Across cycles the order per wallet is best effort: events committed later, or
- * a long backoff (beyond the lease), can overtake a failing event. Consumers order by walletVersion
- * and deduplicate by eventId (DECISIONS-LOG D-025).
+ * Once an event of an aggregate fails, that aggregate's events in later chunks of the cycle are not
+ * sent (they keep their lease and are retried later). Events of the same aggregate inside the failing
+ * chunk were already sent, so the order per wallet is best effort: consumers order by walletVersion
+ * and deduplicate by eventId (DECISIONS-LOG D-025, D-028).
  */
 export class PublishOutbox {
   constructor(private readonly deps: PublishOutboxDeps) {}
@@ -38,12 +40,19 @@ export class PublishOutbox {
     const { uow, clock, batch, leaseMs } = this.deps;
     const now = clock.now();
     const claimed = await uow.transactional((repos) => repos.outbox.claimDue(now, batch, new Date(now.getTime() + leaseMs)));
-    const byAggregate = new Map<string, OutboxMessage[]>();
-    for (const message of claimed) {
-      byAggregate.set(message.aggregateId, [...(byAggregate.get(message.aggregateId) ?? []), message]);
+    const blocked = new Set<string>();
+    let total = 0;
+    let pending = claimed;
+    while (pending.length > 0) {
+      const sendable = pending.filter((message) => !blocked.has(message.aggregateId));
+      const chunk = sendable.slice(0, MAX_PUBLISH_BATCH);
+      if (chunk.length === 0) {
+        break;
+      }
+      const sent = new Set(chunk);
+      pending = pending.filter((message) => !sent.has(message));
+      total += await this.publishChunk(chunk, blocked);
     }
-    const published = await Promise.all([...byAggregate.values()].map((messages) => this.publishInOrder(messages)));
-    const total = published.reduce((sum, count) => sum + count, 0);
     if (total > 0) {
       this.deps.metrics.outboxPublished(total);
     }
@@ -52,33 +61,47 @@ export class PublishOutbox {
     return total;
   }
 
-  private async publishInOrder(messages: OutboxMessage[]): Promise<number> {
-    let published = 0;
-    for (const [index, message] of messages.entries()) {
-      try {
-        await this.deps.publisher.publish(message);
-      } catch (error: unknown) {
-        this.deps.metrics.retry('outbox');
-        this.deps.logger.warn('outbox publish failed; retry scheduled', {
-          eventId: message.id,
-          walletId: message.aggregateId,
-          attempt: message.attempts + 1,
-          err: error,
-        });
-        message.scheduleRetry(this.deps.clock.now());
-        await this.deps.uow.transactional((repos) =>
-          repos.outbox.saveRetry(message, error instanceof Error ? error.message : 'publish failed'),
-        );
-        // The later events of this batch keep their lease (longer than the first backoffs), so they
-        // are usually retried after this one; ordering across cycles is best effort (see above).
-        this.deps.logger.debug('later events of the aggregate deferred', { walletId: message.aggregateId, deferred: messages.length - index - 1 });
-        return published;
-      }
-      this.deps.afterPublish?.(message);
-      message.markPublished(this.deps.clock.now());
-      await this.deps.uow.transactional((repos) => repos.outbox.markPublished(message));
-      published += 1;
+  /** Publishes one chunk, records the outcome of each message and returns how many were published. */
+  private async publishChunk(chunk: readonly OutboxMessage[], blocked: Set<string>): Promise<number> {
+    let publishedIds: ReadonlySet<string>;
+    let failures: PublishFailure[];
+    try {
+      const result = await this.deps.publisher.publishBatch(chunk);
+      publishedIds = new Set(result.published);
+      failures = result.failed;
+    } catch (error: unknown) {
+      publishedIds = new Set();
+      const reason = error instanceof Error ? error.message : 'publish failed';
+      failures = chunk.map((message) => ({ id: message.id, error: reason }));
     }
-    return published;
+    const published = chunk.filter((message) => publishedIds.has(message.id));
+    const reasons = new Map(failures.map((failure) => [failure.id, failure.error]));
+    const failed = chunk.filter((message) => !publishedIds.has(message.id));
+    if (published.length > 0) {
+      this.deps.afterPublish?.(published);
+    }
+
+    const now = this.deps.clock.now();
+    for (const message of published) {
+      message.markPublished(now);
+    }
+    for (const message of failed) {
+      message.scheduleRetry(now);
+      blocked.add(message.aggregateId);
+      this.deps.metrics.retry('outbox');
+      this.deps.logger.warn('outbox publish failed; retry scheduled', {
+        eventId: message.id,
+        walletId: message.aggregateId,
+        attempt: message.attempts,
+        reason: reasons.get(message.id) ?? 'not confirmed by the broker',
+      });
+    }
+    await this.deps.uow.transactional(async (repos) => {
+      await repos.outbox.markPublished(published);
+      for (const message of failed) {
+        await repos.outbox.saveRetry(message, reasons.get(message.id) ?? 'not confirmed by the broker');
+      }
+    });
+    return published.length;
   }
 }

@@ -2,7 +2,28 @@
 
 > Leia este arquivo primeiro ao iniciar uma sessão. Especificação: `docs/DESAFIO.md`. Decisões técnicas: `CLAUDE.md` e `docs/DECISIONS-LOG.md`.
 
-## 🟢 Resumo da sessão 3 (2026-12-03)
+## 🟢 Resumo da sessão 4 (2026-12-03) — outbox publicada em lote
+
+**Feito:**
+1. **Outbox com `SendMessageBatch`** (D-028): `EventPublisher.publishBatch` (até 10 por chamada, `MessageGroupId = aggregateId`, `MessageDeduplicationId = eventId`, ordem mantida). Só é marcado o que o SQS listou em `Successful`; `Failed` (ou ausente das duas listas) → `scheduleRetry`; chamada inteira falhou → lote inteiro em retry. Marcação com **um `UPDATE … WHERE id IN (…)`** por chamada (`MikroOrmOutboxRepository.markPublished(messages)`). Depois de uma falha, a wallet é pulada nas chamadas seguintes do ciclo. `crash_after_publish_before_mark` continua funcionando (o hook recebe os eventos da chamada).
+   - Arquivos: `src/application/PublishOutbox.ts`, `src/application/ports/EventPublisher.ts`, `src/infrastructure/messaging/SqsEventPublisher.ts`, `src/infrastructure/persistence/repositories/MikroOrmOutboxRepository.ts`, `src/bootstrap/WorkerRuntime.ts`.
+2. **3 testes novos** em `test/integration/outbox-publisher.test.ts`, contra Postgres e emulador reais, sem mock: lotes de 10/10/5 entregues em ordem; **falha parcial real** (payload com U+FFFF → `InvalidMessageContents` só naquela entrada, HTTP 200 no resto); wallet pulada nas chamadas seguintes depois de uma falha. Mutação "tudo publicado" faz os dois testes de falha falharem (verificado e revertido). Os testes existentes (publishers concorrentes, crash entre publicar e marcar, 2 processos × 200 eventos) passam sem mudança de asserção.
+3. **Teste de carga de novo** (A′ e B′, emulador reiniciado antes de cada uma) + **dreno isolado** antes/depois: dreno **351 → 684 eventos/s**. Durante o cenário misto, publicação ~270–290 → **~370–390 eventos/s**. Atraso `published_at − occurred_at` p50 27–51 s → **~16 s**, máximo 116–149 s → **75–85 s**. HTTP sem mudança (dentro da variação), 0% de erro, invariantes verdes. `docs/LOAD-TEST.md` reescrito com antes/depois.
+   - **Não resolveu tudo:** ainda abaixo dos ~600–700 eventos/s gerados. O gargalo medido agora é o emulador (~115% de CPU, workers a ~16%). Chamadas paralelas foram descartadas: sem ganho contra um emulador saturado, e a ordem por wallet pioraria.
+4. **Bug no script de carga corrigido:** espera fixa de 3 s → o relatório contou só 134/109 das 300 reentregas, embora os workers somassem 300 e a fila estivesse vazia. Agora o script faz polling com prazo, e `sqsExactlyOnce` exige todas as reentregas deduplicadas. A′ e B′ foram refeitas com o script corrigido.
+5. **ARCHITECTURE §13 e §13.1** (limites FIFO da documentação oficial da AWS, com links: 300 chamadas/s por ação; 3.000 msg/s com lote; *high throughput* por partição e por região; `SendMessageBatch` com 10 entradas, 1 MiB, ordem no lote, falha parcial com HTTP 200), §17 (contagens) e §19 (limitação atualizada). README, `docs/DEFESA.md` (números, pergunta 15, pergunta bônus nova sobre lote/falha parcial) e D-028.
+
+**Suíte:** `docker compose down -v && up --build --wait` + `bun run check:all` verde: **272 testes** (155 unitários, 104 integração, 13 concorrência). Concorrência e outbox rodadas mais 1× sem falha.
+
+**Quebrado:** nada conhecido.
+
+**Para você revisar:**
+- D-028 (revisto): ordem por wallet dentro de uma chamada que falha parcialmente (eventos seguintes da mesma wallet na mesma chamada saem antes do que falhou); marcação por chamada e não por ciclo.
+- O dreno isolado foi medido com um script descartável (não versionado); o SQL e o procedimento estão em `docs/LOAD-TEST.md`. Ele deixou ~45 mil eventos extras publicados no banco de desenvolvimento, que foi recriado depois (`down -v`).
+- Durante o desenvolvimento, um teste que falhou no meio deixou uma linha da outbox com payload "envenenado" no banco **de teste** `wagering_test`; consertei só essa linha via SQL e depois o `down -v` recriou tudo.
+
+<details><summary>Resumo da sessão 3</summary>
+
 
 **Feito:**
 1. **3 testes de corrida que faltavam** (`test/concurrency/idempotency-races.test.ts`, 3 APIs + 3 workers reais, Postgres/SQS reais):
@@ -22,6 +43,8 @@
 **Quebrado:** nada conhecido.
 
 **Para você revisar:** D-028 (técnica do trigger de teste; emulador reiniciado antes das execuções de carga; gargalo da outbox documentado em vez de corrigido).
+
+</details>
 
 <details><summary>Resumo da sessão autônoma 2</summary>
 
@@ -275,4 +298,4 @@ Quatro revisores com contexto limpo e **somente leitura**, em paralelo, cada um 
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-Todas as fases e os opcionais planejados estão feitos. Candidato natural, se houver tempo: publicação da outbox em lote (`SendMessageBatch` + `UPDATE` único por lote), o gargalo medido em `docs/LOAD-TEST.md`, seguida de nova execução do `test:load` para comparar.
+Todas as fases e os opcionais planejados estão feitos. A publicação em lote da outbox foi feita na sessão 4 (D-028). Se houver tempo: publisher como processo separado do consumer e medição com mais instâncias de publisher/API. Os números contra o emulador já não mostram onde está o limite do nosso código, então a medição precisaria de um SQS real.

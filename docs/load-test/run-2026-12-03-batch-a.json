@@ -1,0 +1,2038 @@
+{
+  "runId": "mx7p2pci",
+  "environment": {
+    "date": "2026-12-03T15:13:27.069Z",
+    "cpu": "AMD Ryzen 7 5700X3D 8-Core Processor",
+    "logicalCpus": 16,
+    "memoryGiB": 15.6,
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "bun": "1.4.5",
+    "docker": "29.10.1",
+    "postgres": "PostgreSQL 16.16",
+    "services": [
+      "api",
+      "postgres",
+      "sqs",
+      "worker",
+      "worker",
+      "worker"
+    ],
+    "settings": {
+      "BASE_URL": "http://localhost:3000",
+      "DURATION_S": 30,
+      "WARMUP_S": 5,
+      "VUS": 64,
+      "WALLETS": 200,
+      "SQS_MESSAGES": 3000,
+      "apiDbPoolMax": "DB_POOL_MAX default (10)"
+    }
+  },
+  "scenarios": {
+    "http-mixed": {
+      "requests": 10677,
+      "throughputRps": 355.9,
+      "latencyMs": {
+        "p50": 178.1,
+        "p95": 211.6,
+        "p99": 233.6,
+        "max": 289.9
+      },
+      "errors": 0,
+      "errorRatePct": 0,
+      "byStatus": {
+        "200": 539,
+        "201": 10138
+      },
+      "byOp": {
+        "LOSS": 1109,
+        "WIN": 2649,
+        "BET": 5849,
+        "REPLAY": 539,
+        "REFUND": 531
+      },
+      "rejectionsByFailureCode": {},
+      "lockConflicts": {},
+      "walletLockWait": {
+        "p50": "≤ 5 ms",
+        "p95": "≤ 10 ms",
+        "p99": "≤ 25 ms"
+      },
+      "idempotency": {
+        "wagering_duplicates_detected_total{kind=\"idempotency_replay\"}": 539
+      },
+      "transientRetries": {},
+      "outboxPublishedByWorkers": {
+        "wagering_outbox_published_total": 11633
+      },
+      "outboxLagSampledSeconds": {
+        "p50": 3.203,
+        "p95": 11.009,
+        "max": 11.983
+      },
+      "postgres": {
+        "commits": 13220,
+        "rollbacks": 0,
+        "deadlocks": 0
+      }
+    },
+    "http-hot": {
+      "requests": 2632,
+      "throughputRps": 175.5,
+      "latencyMs": {
+        "p50": 369.4,
+        "p95": 401,
+        "p99": 426.1,
+        "max": 432.1
+      },
+      "errors": 0,
+      "errorRatePct": 0,
+      "byStatus": {
+        "201": 2632
+      },
+      "byOp": {
+        "BET": 2632
+      },
+      "rejectionsByFailureCode": {},
+      "lockConflicts": {},
+      "walletLockWait": {
+        "p50": "≤ 100 ms",
+        "p95": "≤ 100 ms",
+        "p99": "≤ 100 ms"
+      },
+      "idempotency": {},
+      "transientRetries": {},
+      "outboxPublishedByWorkers": {
+        "wagering_outbox_published_total": 3650
+      },
+      "outboxLagSampledSeconds": {
+        "p50": 17.569,
+        "p95": 22.693,
+        "max": 23.006
+      },
+      "postgres": {
+        "commits": 3376,
+        "rollbacks": 0,
+        "deadlocks": 0
+      },
+      "check": {
+        "processedBets": "2632",
+        "ledgerDebits": "2632",
+        "expectedBalance": "997368.00",
+        "actualBalance": "997368.00",
+        "version": 2633,
+        "ok": true
+      }
+    },
+    "sqs-drain": {
+      "messages": 3000,
+      "redeliveriesSent": 300,
+      "redeliveriesDeduplicated": 300,
+      "enqueueSeconds": 5.36,
+      "settledTransactions": 3000,
+      "ledgerDebits": 3000,
+      "drainSeconds": 45.02,
+      "throughputPerSecond": 66.6,
+      "endToEndLatencyMs": {
+        "p50": 18332,
+        "p95": 38309,
+        "p99": 40061,
+        "max": 40530
+      },
+      "workers": {
+        "duplicates": {
+          "wagering_duplicates_detected_total{kind=\"inbox_redelivery\"}": 300,
+          "wagering_duplicates_detected_total{kind=\"idempotency_replay\"}": 300
+        },
+        "lockConflicts": {},
+        "lockWaitP99": "≤ 25 ms",
+        "processingP99": "≤ 100 ms",
+        "retries": {},
+        "dlq": {}
+      },
+      "outboxLagSampledSeconds": {
+        "p50": 44.516,
+        "p95": 62.831,
+        "max": 64.583
+      },
+      "postgres": {
+        "deadlocks": 0,
+        "rollbacks": 0
+      }
+    }
+  },
+  "outbox": {
+    "eventsOfThisRun": 33959,
+    "pendingAtEnd": 0,
+    "publishDelayMs": {
+      "p50": 16848,
+      "p95": 82459.1,
+      "p99": 83817.7,
+      "max": 85530
+    },
+    "lagSampledSeconds": {
+      "p50": 49.685,
+      "p95": 83.27,
+      "max": 85.275
+    },
+    "lagTimeline": [
+      {
+        "at": 0,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 0.5,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 1,
+        "lagSeconds": 0.047,
+        "pending": 10
+      },
+      {
+        "at": 1.5,
+        "lagSeconds": 0.077,
+        "pending": 10
+      },
+      {
+        "at": 2,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 2.5,
+        "lagSeconds": 0.141,
+        "pending": 53
+      },
+      {
+        "at": 3,
+        "lagSeconds": 0.047,
+        "pending": 12
+      },
+      {
+        "at": 3.5,
+        "lagSeconds": 0.054,
+        "pending": 12
+      },
+      {
+        "at": 4,
+        "lagSeconds": 0.047,
+        "pending": 16
+      },
+      {
+        "at": 4.5,
+        "lagSeconds": 0.111,
+        "pending": 45
+      },
+      {
+        "at": 5,
+        "lagSeconds": 0.041,
+        "pending": 16
+      },
+      {
+        "at": 5.5,
+        "lagSeconds": 0.052,
+        "pending": 14
+      },
+      {
+        "at": 6.1,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 6.6,
+        "lagSeconds": 0,
+        "pending": 0
+      },
+      {
+        "at": 7.1,
+        "lagSeconds": 0.134,
+        "pending": 34
+      },
+      {
+        "at": 7.6,
+        "lagSeconds": 0.053,
+        "pending": 13
+      },
+      {
+        "at": 8.1,
+        "lagSeconds": 0.057,
+        "pending": 12
+      },
+      {
+        "at": 8.6,
+        "lagSeconds": 0.055,
+        "pending": 10
+      },
+      {
+        "at": 9.1,
+        "lagSeconds": 0.044,
+        "pending": 20
+      },
+      {
+        "at": 9.6,
+        "lagSeconds": 0.074,
+        "pending": 18
+      },
+      {
+        "at": 10.1,
+        "lagSeconds": 0.106,
+        "pending": 29
+      },
+      {
+        "at": 10.6,
+        "lagSeconds": 0.113,
+        "pending": 40
+      },
+      {
+        "at": 11.1,
+        "lagSeconds": 0.115,
+        "pending": 49
+      },
+      {
+        "at": 11.6,
+        "lagSeconds": 0.134,
+        "pending": 70
+      },
+      {
+        "at": 12.1,
+        "lagSeconds": 0.183,
+        "pending": 87
+      },
+      {
+        "at": 12.6,
+        "lagSeconds": 0.28,
+        "pending": 124
+      },
+      {
+        "at": 13.1,
+        "lagSeconds": 0.335,
+        "pending": 174
+      },
+      {
+        "at": 13.6,
+        "lagSeconds": 0.437,
+        "pending": 201
+      },
+      {
+        "at": 14.1,
+        "lagSeconds": 0.475,
+        "pending": 258
+      },
+      {
+        "at": 14.6,
+        "lagSeconds": 0.531,
+        "pending": 311
+      },
+      {
+        "at": 15.1,
+        "lagSeconds": 0.668,
+        "pending": 411
+      },
+      {
+        "at": 15.6,
+        "lagSeconds": 0.788,
+        "pending": 493
+      },
+      {
+        "at": 16.1,
+        "lagSeconds": 0.872,
+        "pending": 587
+      },
+      {
+        "at": 16.6,
+        "lagSeconds": 1.125,
+        "pending": 696
+      },
+      {
+        "at": 17.1,
+        "lagSeconds": 1.322,
+        "pending": 795
+      },
+      {
+        "at": 17.6,
+        "lagSeconds": 1.484,
+        "pending": 886
+      },
+      {
+        "at": 18.1,
+        "lagSeconds": 1.636,
+        "pending": 979
+      },
+      {
+        "at": 18.6,
+        "lagSeconds": 1.763,
+        "pending": 1091
+      },
+      {
+        "at": 19.1,
+        "lagSeconds": 1.95,
+        "pending": 1225
+      },
+      {
+        "at": 19.6,
+        "lagSeconds": 2.077,
+        "pending": 1362
+      },
+      {
+        "at": 20.1,
+        "lagSeconds": 2.321,
+        "pending": 1491
+      },
+      {
+        "at": 20.6,
+        "lagSeconds": 2.49,
+        "pending": 1614
+      },
+      {
+        "at": 21.1,
+        "lagSeconds": 2.696,
+        "pending": 1735
+      },
+      {
+        "at": 21.6,
+        "lagSeconds": 2.933,
+        "pending": 1864
+      },
+      {
+        "at": 22.1,
+        "lagSeconds": 3.203,
+        "pending": 2007
+      },
+      {
+        "at": 22.6,
+        "lagSeconds": 3.474,
+        "pending": 2177
+      },
+      {
+        "at": 23.1,
+        "lagSeconds": 3.765,
+        "pending": 2333
+      },
+      {
+        "at": 23.6,
+        "lagSeconds": 4.045,
+        "pending": 2519
+      },
+      {
+        "at": 24.1,
+        "lagSeconds": 4.307,
+        "pending": 2694
+      },
+      {
+        "at": 24.6,
+        "lagSeconds": 4.59,
+        "pending": 2870
+      },
+      {
+        "at": 25.1,
+        "lagSeconds": 4.866,
+        "pending": 3051
+      },
+      {
+        "at": 25.6,
+        "lagSeconds": 5.132,
+        "pending": 3225
+      },
+      {
+        "at": 26.2,
+        "lagSeconds": 5.4,
+        "pending": 3428
+      },
+      {
+        "at": 26.7,
+        "lagSeconds": 5.656,
+        "pending": 3607
+      },
+      {
+        "at": 27.2,
+        "lagSeconds": 5.933,
+        "pending": 3787
+      },
+      {
+        "at": 27.7,
+        "lagSeconds": 6.196,
+        "pending": 3961
+      },
+      {
+        "at": 28.2,
+        "lagSeconds": 6.469,
+        "pending": 4118
+      },
+      {
+        "at": 28.7,
+        "lagSeconds": 6.708,
+        "pending": 4311
+      },
+      {
+        "at": 29.2,
+        "lagSeconds": 7.01,
+        "pending": 4521
+      },
+      {
+        "at": 29.7,
+        "lagSeconds": 7.31,
+        "pending": 4714
+      },
+      {
+        "at": 30.2,
+        "lagSeconds": 7.669,
+        "pending": 4895
+      },
+      {
+        "at": 30.7,
+        "lagSeconds": 7.955,
+        "pending": 5102
+      },
+      {
+        "at": 31.2,
+        "lagSeconds": 8.293,
+        "pending": 5303
+      },
+      {
+        "at": 31.7,
+        "lagSeconds": 8.559,
+        "pending": 5518
+      },
+      {
+        "at": 32.2,
+        "lagSeconds": 8.823,
+        "pending": 5725
+      },
+      {
+        "at": 32.7,
+        "lagSeconds": 9.129,
+        "pending": 5908
+      },
+      {
+        "at": 33.2,
+        "lagSeconds": 9.413,
+        "pending": 6072
+      },
+      {
+        "at": 33.7,
+        "lagSeconds": 9.733,
+        "pending": 6280
+      },
+      {
+        "at": 34.2,
+        "lagSeconds": 10.092,
+        "pending": 6499
+      },
+      {
+        "at": 34.7,
+        "lagSeconds": 10.359,
+        "pending": 6706
+      },
+      {
+        "at": 35.2,
+        "lagSeconds": 10.712,
+        "pending": 6913
+      },
+      {
+        "at": 35.7,
+        "lagSeconds": 11.009,
+        "pending": 7125
+      },
+      {
+        "at": 36.2,
+        "lagSeconds": 11.297,
+        "pending": 7326
+      },
+      {
+        "at": 36.7,
+        "lagSeconds": 11.629,
+        "pending": 7552
+      },
+      {
+        "at": 37.3,
+        "lagSeconds": 11.983,
+        "pending": 7504
+      },
+      {
+        "at": 37.8,
+        "lagSeconds": 12.256,
+        "pending": 7376
+      },
+      {
+        "at": 38.3,
+        "lagSeconds": 12.592,
+        "pending": 7246
+      },
+      {
+        "at": 38.8,
+        "lagSeconds": 12.871,
+        "pending": 7200
+      },
+      {
+        "at": 39.3,
+        "lagSeconds": 13.161,
+        "pending": 7260
+      },
+      {
+        "at": 39.8,
+        "lagSeconds": 13.496,
+        "pending": 7302
+      },
+      {
+        "at": 40.3,
+        "lagSeconds": 13.848,
+        "pending": 7340
+      },
+      {
+        "at": 40.8,
+        "lagSeconds": 14.104,
+        "pending": 7382
+      },
+      {
+        "at": 41.3,
+        "lagSeconds": 14.445,
+        "pending": 7436
+      },
+      {
+        "at": 41.8,
+        "lagSeconds": 14.717,
+        "pending": 7486
+      },
+      {
+        "at": 42.3,
+        "lagSeconds": 15.001,
+        "pending": 7530
+      },
+      {
+        "at": 42.8,
+        "lagSeconds": 15.3,
+        "pending": 7582
+      },
+      {
+        "at": 43.3,
+        "lagSeconds": 15.676,
+        "pending": 7630
+      },
+      {
+        "at": 43.8,
+        "lagSeconds": 15.958,
+        "pending": 7686
+      },
+      {
+        "at": 44.3,
+        "lagSeconds": 16.282,
+        "pending": 7742
+      },
+      {
+        "at": 44.8,
+        "lagSeconds": 16.563,
+        "pending": 7788
+      },
+      {
+        "at": 45.3,
+        "lagSeconds": 16.866,
+        "pending": 7844
+      },
+      {
+        "at": 45.8,
+        "lagSeconds": 17.269,
+        "pending": 7902
+      },
+      {
+        "at": 46.4,
+        "lagSeconds": 17.569,
+        "pending": 7948
+      },
+      {
+        "at": 46.9,
+        "lagSeconds": 17.926,
+        "pending": 8014
+      },
+      {
+        "at": 47.4,
+        "lagSeconds": 18.223,
+        "pending": 8070
+      },
+      {
+        "at": 47.9,
+        "lagSeconds": 18.624,
+        "pending": 8122
+      },
+      {
+        "at": 48.4,
+        "lagSeconds": 18.984,
+        "pending": 8174
+      },
+      {
+        "at": 48.9,
+        "lagSeconds": 19.276,
+        "pending": 8246
+      },
+      {
+        "at": 49.4,
+        "lagSeconds": 19.563,
+        "pending": 8312
+      },
+      {
+        "at": 49.9,
+        "lagSeconds": 19.953,
+        "pending": 8378
+      },
+      {
+        "at": 50.4,
+        "lagSeconds": 20.292,
+        "pending": 8440
+      },
+      {
+        "at": 50.9,
+        "lagSeconds": 20.572,
+        "pending": 8516
+      },
+      {
+        "at": 51.4,
+        "lagSeconds": 20.917,
+        "pending": 8588
+      },
+      {
+        "at": 51.9,
+        "lagSeconds": 21.292,
+        "pending": 8650
+      },
+      {
+        "at": 52.4,
+        "lagSeconds": 21.659,
+        "pending": 8718
+      },
+      {
+        "at": 52.9,
+        "lagSeconds": 21.946,
+        "pending": 8800
+      },
+      {
+        "at": 53.4,
+        "lagSeconds": 22.349,
+        "pending": 8866
+      },
+      {
+        "at": 53.9,
+        "lagSeconds": 22.693,
+        "pending": 8920
+      },
+      {
+        "at": 54.4,
+        "lagSeconds": 23.006,
+        "pending": 8830
+      },
+      {
+        "at": 54.9,
+        "lagSeconds": 23.424,
+        "pending": 8770
+      },
+      {
+        "at": 55.5,
+        "lagSeconds": 23.786,
+        "pending": 8810
+      },
+      {
+        "at": 56,
+        "lagSeconds": 24.1,
+        "pending": 8710
+      },
+      {
+        "at": 56.5,
+        "lagSeconds": 24.581,
+        "pending": 8710
+      },
+      {
+        "at": 57,
+        "lagSeconds": 24.892,
+        "pending": 8690
+      },
+      {
+        "at": 57.5,
+        "lagSeconds": 25.364,
+        "pending": 8680
+      },
+      {
+        "at": 58,
+        "lagSeconds": 25.69,
+        "pending": 8680
+      },
+      {
+        "at": 58.5,
+        "lagSeconds": 26.154,
+        "pending": 8700
+      },
+      {
+        "at": 59,
+        "lagSeconds": 26.562,
+        "pending": 8700
+      },
+      {
+        "at": 59.5,
+        "lagSeconds": 26.94,
+        "pending": 8700
+      },
+      {
+        "at": 60,
+        "lagSeconds": 27.42,
+        "pending": 8700
+      },
+      {
+        "at": 60.5,
+        "lagSeconds": 27.777,
+        "pending": 8704
+      },
+      {
+        "at": 61,
+        "lagSeconds": 28.212,
+        "pending": 8710
+      },
+      {
+        "at": 61.5,
+        "lagSeconds": 28.597,
+        "pending": 8700
+      },
+      {
+        "at": 62,
+        "lagSeconds": 28.953,
+        "pending": 8740
+      },
+      {
+        "at": 62.5,
+        "lagSeconds": 29.357,
+        "pending": 8720
+      },
+      {
+        "at": 63,
+        "lagSeconds": 29.717,
+        "pending": 8710
+      },
+      {
+        "at": 63.6,
+        "lagSeconds": 30.144,
+        "pending": 8740
+      },
+      {
+        "at": 64.1,
+        "lagSeconds": 30.512,
+        "pending": 8740
+      },
+      {
+        "at": 64.6,
+        "lagSeconds": 30.94,
+        "pending": 8720
+      },
+      {
+        "at": 65.1,
+        "lagSeconds": 31.312,
+        "pending": 8740
+      },
+      {
+        "at": 65.6,
+        "lagSeconds": 31.744,
+        "pending": 8750
+      },
+      {
+        "at": 66.1,
+        "lagSeconds": 32.111,
+        "pending": 8730
+      },
+      {
+        "at": 66.6,
+        "lagSeconds": 32.453,
+        "pending": 8750
+      },
+      {
+        "at": 67.1,
+        "lagSeconds": 32.876,
+        "pending": 8750
+      },
+      {
+        "at": 67.6,
+        "lagSeconds": 33.214,
+        "pending": 8770
+      },
+      {
+        "at": 68.1,
+        "lagSeconds": 33.683,
+        "pending": 8770
+      },
+      {
+        "at": 68.6,
+        "lagSeconds": 33.984,
+        "pending": 8750
+      },
+      {
+        "at": 69.1,
+        "lagSeconds": 34.463,
+        "pending": 8800
+      },
+      {
+        "at": 69.6,
+        "lagSeconds": 34.776,
+        "pending": 8780
+      },
+      {
+        "at": 70.2,
+        "lagSeconds": 35.239,
+        "pending": 8810
+      },
+      {
+        "at": 70.7,
+        "lagSeconds": 35.551,
+        "pending": 8810
+      },
+      {
+        "at": 71.2,
+        "lagSeconds": 35.965,
+        "pending": 8780
+      },
+      {
+        "at": 71.7,
+        "lagSeconds": 36.328,
+        "pending": 8830
+      },
+      {
+        "at": 72.2,
+        "lagSeconds": 36.742,
+        "pending": 8810
+      },
+      {
+        "at": 72.7,
+        "lagSeconds": 37.124,
+        "pending": 8800
+      },
+      {
+        "at": 73.2,
+        "lagSeconds": 37.598,
+        "pending": 8810
+      },
+      {
+        "at": 73.7,
+        "lagSeconds": 37.888,
+        "pending": 8840
+      },
+      {
+        "at": 74.2,
+        "lagSeconds": 38.365,
+        "pending": 8820
+      },
+      {
+        "at": 74.7,
+        "lagSeconds": 38.685,
+        "pending": 8820
+      },
+      {
+        "at": 75.2,
+        "lagSeconds": 39.147,
+        "pending": 8810
+      },
+      {
+        "at": 75.7,
+        "lagSeconds": 39.583,
+        "pending": 8840
+      },
+      {
+        "at": 76.2,
+        "lagSeconds": 39.957,
+        "pending": 8840
+      },
+      {
+        "at": 76.7,
+        "lagSeconds": 40.437,
+        "pending": 8840
+      },
+      {
+        "at": 77.2,
+        "lagSeconds": 40.756,
+        "pending": 8830
+      },
+      {
+        "at": 77.7,
+        "lagSeconds": 41.239,
+        "pending": 8840
+      },
+      {
+        "at": 78.2,
+        "lagSeconds": 41.596,
+        "pending": 8840
+      },
+      {
+        "at": 78.8,
+        "lagSeconds": 42.047,
+        "pending": 8840
+      },
+      {
+        "at": 79.3,
+        "lagSeconds": 42.468,
+        "pending": 8860
+      },
+      {
+        "at": 79.8,
+        "lagSeconds": 41.199,
+        "pending": 8876
+      },
+      {
+        "at": 80.3,
+        "lagSeconds": 41.644,
+        "pending": 8880
+      },
+      {
+        "at": 80.8,
+        "lagSeconds": 41.865,
+        "pending": 8880
+      },
+      {
+        "at": 81.3,
+        "lagSeconds": 42.249,
+        "pending": 8870
+      },
+      {
+        "at": 81.8,
+        "lagSeconds": 42.578,
+        "pending": 8870
+      },
+      {
+        "at": 82.3,
+        "lagSeconds": 42.804,
+        "pending": 8890
+      },
+      {
+        "at": 82.8,
+        "lagSeconds": 43.256,
+        "pending": 8870
+      },
+      {
+        "at": 83.3,
+        "lagSeconds": 43.621,
+        "pending": 8890
+      },
+      {
+        "at": 83.8,
+        "lagSeconds": 43.899,
+        "pending": 8900
+      },
+      {
+        "at": 84.3,
+        "lagSeconds": 44.346,
+        "pending": 8900
+      },
+      {
+        "at": 84.8,
+        "lagSeconds": 44.516,
+        "pending": 8900
+      },
+      {
+        "at": 85.3,
+        "lagSeconds": 44.954,
+        "pending": 8900
+      },
+      {
+        "at": 85.8,
+        "lagSeconds": 45.284,
+        "pending": 8920
+      },
+      {
+        "at": 86.4,
+        "lagSeconds": 45.536,
+        "pending": 8910
+      },
+      {
+        "at": 86.9,
+        "lagSeconds": 45.901,
+        "pending": 8910
+      },
+      {
+        "at": 87.4,
+        "lagSeconds": 46.178,
+        "pending": 8920
+      },
+      {
+        "at": 87.9,
+        "lagSeconds": 46.624,
+        "pending": 8920
+      },
+      {
+        "at": 88.4,
+        "lagSeconds": 46.951,
+        "pending": 8930
+      },
+      {
+        "at": 88.9,
+        "lagSeconds": 47.23,
+        "pending": 8940
+      },
+      {
+        "at": 89.4,
+        "lagSeconds": 47.679,
+        "pending": 8940
+      },
+      {
+        "at": 89.9,
+        "lagSeconds": 48.024,
+        "pending": 8940
+      },
+      {
+        "at": 90.4,
+        "lagSeconds": 48.268,
+        "pending": 8940
+      },
+      {
+        "at": 90.9,
+        "lagSeconds": 48.637,
+        "pending": 8940
+      },
+      {
+        "at": 91.4,
+        "lagSeconds": 48.882,
+        "pending": 8940
+      },
+      {
+        "at": 91.9,
+        "lagSeconds": 49.36,
+        "pending": 8950
+      },
+      {
+        "at": 92.4,
+        "lagSeconds": 49.685,
+        "pending": 8950
+      },
+      {
+        "at": 93,
+        "lagSeconds": 49.973,
+        "pending": 8980
+      },
+      {
+        "at": 93.5,
+        "lagSeconds": 50.425,
+        "pending": 8980
+      },
+      {
+        "at": 94,
+        "lagSeconds": 50.639,
+        "pending": 8960
+      },
+      {
+        "at": 94.5,
+        "lagSeconds": 51.026,
+        "pending": 8970
+      },
+      {
+        "at": 95,
+        "lagSeconds": 51.504,
+        "pending": 8980
+      },
+      {
+        "at": 95.5,
+        "lagSeconds": 51.733,
+        "pending": 8990
+      },
+      {
+        "at": 96,
+        "lagSeconds": 52.122,
+        "pending": 8970
+      },
+      {
+        "at": 96.5,
+        "lagSeconds": 52.48,
+        "pending": 8980
+      },
+      {
+        "at": 97,
+        "lagSeconds": 52.733,
+        "pending": 9000
+      },
+      {
+        "at": 97.5,
+        "lagSeconds": 53.183,
+        "pending": 9000
+      },
+      {
+        "at": 98,
+        "lagSeconds": 53.534,
+        "pending": 9000
+      },
+      {
+        "at": 98.5,
+        "lagSeconds": 53.777,
+        "pending": 9000
+      },
+      {
+        "at": 99,
+        "lagSeconds": 54.121,
+        "pending": 9000
+      },
+      {
+        "at": 99.5,
+        "lagSeconds": 54.403,
+        "pending": 9010
+      },
+      {
+        "at": 100,
+        "lagSeconds": 54.855,
+        "pending": 9010
+      },
+      {
+        "at": 100.6,
+        "lagSeconds": 55.19,
+        "pending": 9026
+      },
+      {
+        "at": 101.1,
+        "lagSeconds": 55.473,
+        "pending": 9020
+      },
+      {
+        "at": 101.6,
+        "lagSeconds": 55.926,
+        "pending": 8970
+      },
+      {
+        "at": 102.1,
+        "lagSeconds": 56.291,
+        "pending": 8930
+      },
+      {
+        "at": 102.6,
+        "lagSeconds": 56.558,
+        "pending": 8880
+      },
+      {
+        "at": 103.1,
+        "lagSeconds": 57.034,
+        "pending": 8830
+      },
+      {
+        "at": 103.6,
+        "lagSeconds": 57.367,
+        "pending": 8780
+      },
+      {
+        "at": 104.1,
+        "lagSeconds": 57.618,
+        "pending": 8730
+      },
+      {
+        "at": 104.6,
+        "lagSeconds": 58.055,
+        "pending": 8670
+      },
+      {
+        "at": 105.1,
+        "lagSeconds": 58.409,
+        "pending": 8610
+      },
+      {
+        "at": 105.6,
+        "lagSeconds": 58.685,
+        "pending": 8570
+      },
+      {
+        "at": 106.1,
+        "lagSeconds": 59.139,
+        "pending": 8520
+      },
+      {
+        "at": 106.6,
+        "lagSeconds": 59.501,
+        "pending": 8470
+      },
+      {
+        "at": 107.1,
+        "lagSeconds": 59.747,
+        "pending": 8430
+      },
+      {
+        "at": 107.6,
+        "lagSeconds": 60.223,
+        "pending": 8380
+      },
+      {
+        "at": 108.2,
+        "lagSeconds": 60.571,
+        "pending": 8340
+      },
+      {
+        "at": 108.7,
+        "lagSeconds": 60.857,
+        "pending": 8290
+      },
+      {
+        "at": 109.2,
+        "lagSeconds": 61.299,
+        "pending": 8240
+      },
+      {
+        "at": 109.7,
+        "lagSeconds": 61.773,
+        "pending": 8200
+      },
+      {
+        "at": 110.2,
+        "lagSeconds": 62,
+        "pending": 8150
+      },
+      {
+        "at": 110.7,
+        "lagSeconds": 62.352,
+        "pending": 8100
+      },
+      {
+        "at": 111.2,
+        "lagSeconds": 62.831,
+        "pending": 8050
+      },
+      {
+        "at": 111.7,
+        "lagSeconds": 63.066,
+        "pending": 8000
+      },
+      {
+        "at": 112.2,
+        "lagSeconds": 63.486,
+        "pending": 7960
+      },
+      {
+        "at": 112.7,
+        "lagSeconds": 63.937,
+        "pending": 7910
+      },
+      {
+        "at": 113.2,
+        "lagSeconds": 64.294,
+        "pending": 7860
+      },
+      {
+        "at": 113.7,
+        "lagSeconds": 64.583,
+        "pending": 7820
+      },
+      {
+        "at": 114.2,
+        "lagSeconds": 65.024,
+        "pending": 7770
+      },
+      {
+        "at": 114.7,
+        "lagSeconds": 65.387,
+        "pending": 7710
+      },
+      {
+        "at": 115.2,
+        "lagSeconds": 65.63,
+        "pending": 7640
+      },
+      {
+        "at": 115.8,
+        "lagSeconds": 65.975,
+        "pending": 7570
+      },
+      {
+        "at": 116.3,
+        "lagSeconds": 66.246,
+        "pending": 7520
+      },
+      {
+        "at": 116.8,
+        "lagSeconds": 66.697,
+        "pending": 7460
+      },
+      {
+        "at": 117.3,
+        "lagSeconds": 66.927,
+        "pending": 7400
+      },
+      {
+        "at": 117.8,
+        "lagSeconds": 67.325,
+        "pending": 7340
+      },
+      {
+        "at": 118.3,
+        "lagSeconds": 67.687,
+        "pending": 7290
+      },
+      {
+        "at": 118.8,
+        "lagSeconds": 67.933,
+        "pending": 7230
+      },
+      {
+        "at": 119.3,
+        "lagSeconds": 68.384,
+        "pending": 7170
+      },
+      {
+        "at": 119.8,
+        "lagSeconds": 68.743,
+        "pending": 7110
+      },
+      {
+        "at": 120.3,
+        "lagSeconds": 69.015,
+        "pending": 7060
+      },
+      {
+        "at": 120.8,
+        "lagSeconds": 69.46,
+        "pending": 7010
+      },
+      {
+        "at": 121.3,
+        "lagSeconds": 69.826,
+        "pending": 6960
+      },
+      {
+        "at": 121.8,
+        "lagSeconds": 70.067,
+        "pending": 6900
+      },
+      {
+        "at": 122.3,
+        "lagSeconds": 70.423,
+        "pending": 6840
+      },
+      {
+        "at": 122.8,
+        "lagSeconds": 70.672,
+        "pending": 6770
+      },
+      {
+        "at": 123.3,
+        "lagSeconds": 71.119,
+        "pending": 6710
+      },
+      {
+        "at": 123.9,
+        "lagSeconds": 71.345,
+        "pending": 6650
+      },
+      {
+        "at": 124.4,
+        "lagSeconds": 71.743,
+        "pending": 6580
+      },
+      {
+        "at": 124.9,
+        "lagSeconds": 72.089,
+        "pending": 6520
+      },
+      {
+        "at": 125.4,
+        "lagSeconds": 72.317,
+        "pending": 6450
+      },
+      {
+        "at": 125.9,
+        "lagSeconds": 72.686,
+        "pending": 6390
+      },
+      {
+        "at": 126.4,
+        "lagSeconds": 72.932,
+        "pending": 6330
+      },
+      {
+        "at": 126.9,
+        "lagSeconds": 73.38,
+        "pending": 6270
+      },
+      {
+        "at": 127.4,
+        "lagSeconds": 73.739,
+        "pending": 6210
+      },
+      {
+        "at": 127.9,
+        "lagSeconds": 72.997,
+        "pending": 6150
+      },
+      {
+        "at": 128.4,
+        "lagSeconds": 73.441,
+        "pending": 6090
+      },
+      {
+        "at": 128.9,
+        "lagSeconds": 73.879,
+        "pending": 6030
+      },
+      {
+        "at": 129.4,
+        "lagSeconds": 74.383,
+        "pending": 5980
+      },
+      {
+        "at": 129.9,
+        "lagSeconds": 73.69,
+        "pending": 5910
+      },
+      {
+        "at": 130.4,
+        "lagSeconds": 73.394,
+        "pending": 5850
+      },
+      {
+        "at": 130.9,
+        "lagSeconds": 73.748,
+        "pending": 5800
+      },
+      {
+        "at": 131.4,
+        "lagSeconds": 73.411,
+        "pending": 5750
+      },
+      {
+        "at": 131.9,
+        "lagSeconds": 73.851,
+        "pending": 5700
+      },
+      {
+        "at": 132.4,
+        "lagSeconds": 73.897,
+        "pending": 5640
+      },
+      {
+        "at": 132.9,
+        "lagSeconds": 73.939,
+        "pending": 5590
+      },
+      {
+        "at": 133.5,
+        "lagSeconds": 74.089,
+        "pending": 5530
+      },
+      {
+        "at": 134,
+        "lagSeconds": 74.046,
+        "pending": 5480
+      },
+      {
+        "at": 134.5,
+        "lagSeconds": 73.794,
+        "pending": 5430
+      },
+      {
+        "at": 135,
+        "lagSeconds": 74.294,
+        "pending": 5370
+      },
+      {
+        "at": 135.5,
+        "lagSeconds": 74.224,
+        "pending": 5320
+      },
+      {
+        "at": 136,
+        "lagSeconds": 74.126,
+        "pending": 5260
+      },
+      {
+        "at": 136.5,
+        "lagSeconds": 74.572,
+        "pending": 5210
+      },
+      {
+        "at": 137,
+        "lagSeconds": 74.413,
+        "pending": 5150
+      },
+      {
+        "at": 137.5,
+        "lagSeconds": 74.809,
+        "pending": 5090
+      },
+      {
+        "at": 138,
+        "lagSeconds": 74.947,
+        "pending": 5040
+      },
+      {
+        "at": 138.5,
+        "lagSeconds": 74.862,
+        "pending": 4980
+      },
+      {
+        "at": 139,
+        "lagSeconds": 75.172,
+        "pending": 4920
+      },
+      {
+        "at": 139.5,
+        "lagSeconds": 75.485,
+        "pending": 4870
+      },
+      {
+        "at": 140,
+        "lagSeconds": 75.415,
+        "pending": 4810
+      },
+      {
+        "at": 140.5,
+        "lagSeconds": 75.914,
+        "pending": 4760
+      },
+      {
+        "at": 141,
+        "lagSeconds": 76.042,
+        "pending": 4710
+      },
+      {
+        "at": 141.5,
+        "lagSeconds": 76.082,
+        "pending": 4660
+      },
+      {
+        "at": 142,
+        "lagSeconds": 76.311,
+        "pending": 4600
+      },
+      {
+        "at": 142.5,
+        "lagSeconds": 76.085,
+        "pending": 4540
+      },
+      {
+        "at": 143,
+        "lagSeconds": 76.585,
+        "pending": 4490
+      },
+      {
+        "at": 143.5,
+        "lagSeconds": 76.766,
+        "pending": 4440
+      },
+      {
+        "at": 144,
+        "lagSeconds": 76.749,
+        "pending": 4380
+      },
+      {
+        "at": 144.6,
+        "lagSeconds": 77.253,
+        "pending": 4330
+      },
+      {
+        "at": 145.1,
+        "lagSeconds": 77.404,
+        "pending": 4280
+      },
+      {
+        "at": 145.6,
+        "lagSeconds": 77.352,
+        "pending": 4220
+      },
+      {
+        "at": 146.1,
+        "lagSeconds": 77.856,
+        "pending": 4170
+      },
+      {
+        "at": 146.6,
+        "lagSeconds": 77.97,
+        "pending": 4120
+      },
+      {
+        "at": 147.1,
+        "lagSeconds": 77.998,
+        "pending": 4070
+      },
+      {
+        "at": 147.6,
+        "lagSeconds": 78.24,
+        "pending": 4020
+      },
+      {
+        "at": 148.1,
+        "lagSeconds": 78.597,
+        "pending": 3970
+      },
+      {
+        "at": 148.6,
+        "lagSeconds": 78.535,
+        "pending": 3910
+      },
+      {
+        "at": 149.1,
+        "lagSeconds": 79.03,
+        "pending": 3850
+      },
+      {
+        "at": 149.6,
+        "lagSeconds": 78.836,
+        "pending": 3800
+      },
+      {
+        "at": 150.1,
+        "lagSeconds": 79.145,
+        "pending": 3750
+      },
+      {
+        "at": 150.6,
+        "lagSeconds": 79.316,
+        "pending": 3690
+      },
+      {
+        "at": 151.1,
+        "lagSeconds": 79.185,
+        "pending": 3640
+      },
+      {
+        "at": 151.6,
+        "lagSeconds": 79.683,
+        "pending": 3580
+      },
+      {
+        "at": 152.1,
+        "lagSeconds": 79.758,
+        "pending": 3530
+      },
+      {
+        "at": 152.6,
+        "lagSeconds": 79.784,
+        "pending": 3470
+      },
+      {
+        "at": 153.1,
+        "lagSeconds": 80.075,
+        "pending": 3420
+      },
+      {
+        "at": 153.6,
+        "lagSeconds": 80.348,
+        "pending": 3360
+      },
+      {
+        "at": 154.1,
+        "lagSeconds": 80.315,
+        "pending": 3310
+      },
+      {
+        "at": 154.6,
+        "lagSeconds": 80.643,
+        "pending": 3250
+      },
+      {
+        "at": 155.2,
+        "lagSeconds": 80.419,
+        "pending": 3200
+      },
+      {
+        "at": 155.7,
+        "lagSeconds": 80.696,
+        "pending": 3150
+      },
+      {
+        "at": 156.2,
+        "lagSeconds": 80.955,
+        "pending": 3100
+      },
+      {
+        "at": 156.7,
+        "lagSeconds": 80.766,
+        "pending": 3050
+      },
+      {
+        "at": 157.2,
+        "lagSeconds": 80.823,
+        "pending": 3000
+      },
+      {
+        "at": 157.7,
+        "lagSeconds": 81.079,
+        "pending": 2940
+      },
+      {
+        "at": 158.2,
+        "lagSeconds": 80.879,
+        "pending": 2870
+      },
+      {
+        "at": 158.7,
+        "lagSeconds": 81.249,
+        "pending": 2810
+      },
+      {
+        "at": 159.2,
+        "lagSeconds": 80.765,
+        "pending": 2740
+      },
+      {
+        "at": 159.7,
+        "lagSeconds": 81.169,
+        "pending": 2700
+      },
+      {
+        "at": 160.2,
+        "lagSeconds": 81.296,
+        "pending": 2640
+      },
+      {
+        "at": 160.7,
+        "lagSeconds": 81.24,
+        "pending": 2590
+      },
+      {
+        "at": 161.2,
+        "lagSeconds": 81.565,
+        "pending": 2540
+      },
+      {
+        "at": 161.7,
+        "lagSeconds": 81.975,
+        "pending": 2500
+      },
+      {
+        "at": 162.2,
+        "lagSeconds": 81.634,
+        "pending": 2450
+      },
+      {
+        "at": 162.7,
+        "lagSeconds": 81.787,
+        "pending": 2390
+      },
+      {
+        "at": 163.2,
+        "lagSeconds": 81.731,
+        "pending": 2320
+      },
+      {
+        "at": 163.7,
+        "lagSeconds": 81.655,
+        "pending": 2260
+      },
+      {
+        "at": 164.2,
+        "lagSeconds": 81.996,
+        "pending": 2220
+      },
+      {
+        "at": 164.7,
+        "lagSeconds": 82.09,
+        "pending": 2190
+      },
+      {
+        "at": 165.2,
+        "lagSeconds": 81.995,
+        "pending": 2140
+      },
+      {
+        "at": 165.7,
+        "lagSeconds": 82.35,
+        "pending": 2100
+      },
+      {
+        "at": 166.2,
+        "lagSeconds": 82.853,
+        "pending": 2060
+      },
+      {
+        "at": 166.7,
+        "lagSeconds": 82.824,
+        "pending": 2010
+      },
+      {
+        "at": 167.2,
+        "lagSeconds": 82.728,
+        "pending": 1970
+      },
+      {
+        "at": 167.7,
+        "lagSeconds": 83.054,
+        "pending": 1920
+      },
+      {
+        "at": 168.2,
+        "lagSeconds": 83.27,
+        "pending": 1880
+      },
+      {
+        "at": 168.8,
+        "lagSeconds": 83.159,
+        "pending": 1830
+      },
+      {
+        "at": 169.3,
+        "lagSeconds": 83.47,
+        "pending": 1770
+      },
+      {
+        "at": 169.8,
+        "lagSeconds": 83.556,
+        "pending": 1710
+      },
+      {
+        "at": 170.3,
+        "lagSeconds": 83.31,
+        "pending": 1640
+      },
+      {
+        "at": 170.8,
+        "lagSeconds": 83.394,
+        "pending": 1570
+      },
+      {
+        "at": 171.3,
+        "lagSeconds": 82.921,
+        "pending": 1500
+      },
+      {
+        "at": 171.8,
+        "lagSeconds": 82.919,
+        "pending": 1430
+      },
+      {
+        "at": 172.3,
+        "lagSeconds": 82.851,
+        "pending": 1360
+      },
+      {
+        "at": 172.8,
+        "lagSeconds": 82.861,
+        "pending": 1290
+      },
+      {
+        "at": 173.3,
+        "lagSeconds": 82.659,
+        "pending": 1220
+      },
+      {
+        "at": 173.8,
+        "lagSeconds": 83.078,
+        "pending": 1160
+      },
+      {
+        "at": 174.3,
+        "lagSeconds": 82.455,
+        "pending": 1090
+      },
+      {
+        "at": 174.8,
+        "lagSeconds": 82.706,
+        "pending": 1020
+      },
+      {
+        "at": 175.3,
+        "lagSeconds": 82.863,
+        "pending": 960
+      },
+      {
+        "at": 175.8,
+        "lagSeconds": 82.467,
+        "pending": 890
+      },
+      {
+        "at": 176.3,
+        "lagSeconds": 82.698,
+        "pending": 840
+      },
+      {
+        "at": 176.8,
+        "lagSeconds": 82.26,
+        "pending": 780
+      },
+      {
+        "at": 177.3,
+        "lagSeconds": 82.544,
+        "pending": 720
+      },
+      {
+        "at": 177.8,
+        "lagSeconds": 82.672,
+        "pending": 670
+      },
+      {
+        "at": 178.3,
+        "lagSeconds": 82.599,
+        "pending": 630
+      },
+      {
+        "at": 178.8,
+        "lagSeconds": 82.823,
+        "pending": 590
+      },
+      {
+        "at": 179.3,
+        "lagSeconds": 83.325,
+        "pending": 550
+      },
+      {
+        "at": 179.8,
+        "lagSeconds": 83.298,
+        "pending": 510
+      },
+      {
+        "at": 180.3,
+        "lagSeconds": 83.277,
+        "pending": 470
+      },
+      {
+        "at": 180.8,
+        "lagSeconds": 83.778,
+        "pending": 430
+      },
+      {
+        "at": 181.3,
+        "lagSeconds": 83.772,
+        "pending": 390
+      },
+      {
+        "at": 181.8,
+        "lagSeconds": 83.764,
+        "pending": 350
+      },
+      {
+        "at": 182.3,
+        "lagSeconds": 84.058,
+        "pending": 310
+      },
+      {
+        "at": 182.8,
+        "lagSeconds": 84.456,
+        "pending": 270
+      },
+      {
+        "at": 183.3,
+        "lagSeconds": 84.478,
+        "pending": 230
+      },
+      {
+        "at": 183.8,
+        "lagSeconds": 84.419,
+        "pending": 190
+      },
+      {
+        "at": 184.3,
+        "lagSeconds": 84.747,
+        "pending": 150
+      },
+      {
+        "at": 184.8,
+        "lagSeconds": 85.152,
+        "pending": 120
+      },
+      {
+        "at": 185.3,
+        "lagSeconds": 85.275,
+        "pending": 80
+      },
+      {
+        "at": 185.8,
+        "lagSeconds": 85.134,
+        "pending": 40
+      },
+      {
+        "at": 186.3,
+        "lagSeconds": 0,
+        "pending": 0
+      }
+    ]
+  },
+  "invariants": {
+    "walletsChecked": 301,
+    "ledgerMismatches": 0,
+    "negativeBalances": 0,
+    "reconciliationEndpointConsistent": true,
+    "hotWallet": true,
+    "sqsExactlyOnce": true
+  }
+}

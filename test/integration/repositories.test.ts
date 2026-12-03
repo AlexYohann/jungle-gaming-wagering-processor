@@ -336,7 +336,7 @@ describe('outbox repository', () => {
       throw new Error('expected three claimed messages');
     }
     published.markPublished(new Date());
-    await uow.transactional((repos) => repos.outbox.markPublished(published));
+    await uow.transactional((repos) => repos.outbox.markPublished([published]));
     retried.scheduleRetry(now);
     await uow.transactional((repos) => repos.outbox.saveRetry(retried, 'SQS down'));
 

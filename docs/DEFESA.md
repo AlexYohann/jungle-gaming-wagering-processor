@@ -14,7 +14,7 @@ Escrito para quem vai apresentar e responder perguntas. Cada resposta aponta **o
 2. Cada operação é **uma transação SQL**:
    `inbox (só SQS)` → `SELECT wallet FOR UPDATE` → checa idempotência → resolve referência → aplica regras → grava transação + lançamento no ledger + saldo (com version check) + eventos na outbox → marca inbox → **COMMIT**.
 3. Só depois do commit: resposta HTTP / ack no SQS.
-4. Um **publisher** lê a outbox (já commitada) e publica no `wallet-events.fifo`. Vários publishers convivem com `FOR UPDATE SKIP LOCKED` + lease.
+4. Um **publisher** lê a outbox (já commitada) e publica no `wallet-events.fifo` em lotes de até 10 (`SendMessageBatch`). Vários publishers convivem com `FOR UPDATE SKIP LOCKED` + lease.
 5. Um **worker** reprocessa `PENDING_REFERENCE` com backoff exponencial e TTL de 24 h.
 
 **Por que é correto:**
@@ -30,7 +30,7 @@ Escrito para quem vai apresentar e responder perguntas. Cada resposta aponta **o
 
 **Stack:** Bun, TypeScript estrito, NestJS, MikroORM, PostgreSQL 16, SQS (emulador MiniStack), Docker Compose. Dinheiro é `bigint` em centavos no código e `numeric(20,2)` no banco, **nunca `number`**.
 
-**Números:** 269 testes — 155 unitários, 101 de integração e 13 de concorrência. Teste de carga (`bun run test:load`, `docs/LOAD-TEST.md`): ~300–350 req/s no cenário misto com 0% de erro; gargalo conhecido na vazão da outbox. Integração e concorrência rodam contra Postgres e SQS **reais**. Nos testes de concorrência há 3 processos de API e 3 de worker, `SIGKILL` e injeção de falha. A revisão independente (4 revisores) não achou nenhuma falha eliminatória; os achados e as correções estão em `PROGRESS.md` (Fase 10).
+**Números:** 272 testes — 155 unitários, 104 de integração e 13 de concorrência. Teste de carga (`bun run test:load`, `docs/LOAD-TEST.md`): ~300–355 req/s no cenário misto com 0% de erro. O gargalo achado foi a vazão da outbox; com publicação em lote ela dobrou no dreno isolado (351 → 684 eventos/s), e o limite que sobrou é o emulador SQS. Integração e concorrência rodam contra Postgres e SQS **reais**. Nos testes de concorrência há 3 processos de API e 3 de worker, `SIGKILL` e injeção de falha. A revisão independente (4 revisores) não achou nenhuma falha eliminatória; os achados e as correções estão em `PROGRESS.md` (Fase 10).
 
 ---
 
@@ -99,7 +99,7 @@ O lease expira, outra instância pega o evento e publica de novo. É *at-least-o
 → `outbox-publisher.test.ts` "publisher killed after publishing and before marking…".
 
 **15. Como funciona o `SKIP LOCKED`?**
-`SELECT … FOR UPDATE SKIP LOCKED` trava as linhas que pega e **pula** as que outro publisher já travou, em vez de esperar. Cada publisher reivindica um lote diferente, grava um lease (`locked_until`) e solta a transação. Depois publica fora da transação e marca `published_at`.
+`SELECT … FOR UPDATE SKIP LOCKED` trava as linhas que pega e **pula** as que outro publisher já travou, em vez de esperar. Cada publisher reivindica um lote diferente, grava um lease (`locked_until`) e solta a transação. Depois publica fora da transação, em chamadas `SendMessageBatch` de até 10, e marca `published_at` com um único `UPDATE` por chamada.
 → `MikroOrmOutboxRepository.claimDue`; testes `outbox-publisher` "two concurrent publishers…" e `workers.test.ts` "6. two publisher processes on one outbox: 200 events, each published exactly once".
 
 **16. Como o consumer separa erro de negócio, transitório e permanente?**
@@ -146,8 +146,10 @@ Não vale pontos, então ficou só o ponto de extensão: `ProviderAuthGuard` no-
 
 ### Perguntas de bônus (se sobrar tempo)
 
-- **"Tem limitação?"** Sim, e está escrita (`ARCHITECTURE.md` §19). Ordem de eventos por wallet é *best effort* (o consumidor ordena por `walletVersion`); inbox e outbox não têm limpeza; o emulador SQS não é a AWS; sob carga sustentada a outbox atrasa até ~2 min porque publica um evento por chamada (`docs/LOAD-TEST.md`).
-- **"E desempenho?"** `bun run test:load` (`docs/LOAD-TEST.md`): ~300–350 req/s no cenário misto (p99 ~250–295 ms) e ~150–170 req/s numa única wallet (~6 ms de seção crítica), com 0% de erro e invariantes conferidas no fim. Tudo numa máquina só, em WSL2: a API (um processo) e o emulador SQS saturam antes do Postgres. Os números servem para achar o gargalo, não como capacidade de produção.
+- **"Tem limitação?"** Sim, e está escrita (`ARCHITECTURE.md` §19). Ordem de eventos por wallet é *best effort* (o consumidor ordena por `walletVersion`); inbox e outbox não têm limpeza; o emulador SQS não é a AWS; sob carga sustentada a outbox ainda atrasa (máximo ~75–85 s, era ~2 min antes do lote), agora porque o emulador satura (`docs/LOAD-TEST.md`).
+- **"E desempenho?"** `bun run test:load` (`docs/LOAD-TEST.md`): ~300–355 req/s no cenário misto (p99 ~235–295 ms) e ~150–175 req/s numa única wallet (~6 ms de seção crítica), com 0% de erro e invariantes conferidas no fim. Tudo numa máquina só, em WSL2: a API (um processo) e o emulador SQS saturam antes do Postgres. Os números servem para achar o gargalo, não como capacidade de produção.
+- **"Por que publicar em lote? E se parte do lote falhar?"** Uma fila FIFO normal da AWS aceita 300 chamadas/s por ação. Com um evento por chamada, a outbox pararia em ~300 eventos/s, e o teste de carga gera ~600–700. Com 10 por chamada, o mesmo limite vira 3.000 eventos/s (links da documentação oficial em `ARCHITECTURE.md` §13.1). O `SendMessageBatch` pode responder 200 com parte das entradas falhando. Por isso só marcamos como publicado o que veio em `Successful`; o que veio em `Failed` vai para retry com backoff. O teste usa uma falha **real** do emulador (um caractere que o SQS rejeita), sem mock.
+  → `PublishOutbox.ts`, `SqsEventPublisher.ts`; `outbox-publisher.test.ts` "partial batch failure…".
 - **"Como vocês acharam bugs?"** Quatro revisores independentes, cada um com uma área. Acharam, por exemplo, que um envio falho para a DLQ derrubava o worker e que UUID em maiúsculas dava 500. Ambos foram corrigidos com testes que falham sem a correção (`PROGRESS.md`, Fase 10).
 - **"Os testes de concorrência são paralelos de verdade?"** Sim. `Promise.all` sobre HTTP real distribuído entre 3 processos `bun src/main.api.ts`, e 3 processos `bun src/main.worker.ts` reais (`test/helpers/processes.ts`). O teste da hot wallet mostra 50 saldos observados distintos.
 

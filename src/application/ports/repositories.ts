@@ -107,7 +107,8 @@ export interface OutboxRepository {
   enqueue(messages: readonly OutboxMessage[]): Promise<void>;
   /** Leases due, unpublished messages (`FOR UPDATE SKIP LOCKED` + `locked_until`), oldest first. */
   claimDue(now: Date, limit: number, leaseUntil: Date): Promise<OutboxMessage[]>;
-  markPublished(message: OutboxMessage): Promise<void>;
+  /** Marks the messages as published with one statement; all must carry the same `publishedAt`. */
+  markPublished(messages: readonly OutboxMessage[]): Promise<void>;
   /** Persists attempts / nextAttemptAt after `message.scheduleRetry` and releases the lease. */
   saveRetry(message: OutboxMessage, error: string): Promise<void>;
   /** Age in seconds of the oldest unpublished message, 0 when there is none. */

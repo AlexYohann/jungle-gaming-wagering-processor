@@ -40,14 +40,20 @@ export class MikroOrmOutboxRepository implements OutboxRepository {
     return records.map(toOutboxMessage);
   }
 
-  async markPublished(message: OutboxMessage): Promise<void> {
-    if (message.publishedAt === undefined) {
-      throw new Error(`Outbox message ${message.id} is not published`);
+  /** One UPDATE for the whole batch (all marked with the same instant, as `PublishOutbox` does). */
+  async markPublished(messages: readonly OutboxMessage[]): Promise<void> {
+    const [first] = messages;
+    if (first === undefined) {
+      return;
+    }
+    const publishedAt = first.publishedAt;
+    if (publishedAt === undefined || messages.some((m) => m.publishedAt?.getTime() !== publishedAt.getTime())) {
+      throw new Error('markPublished expects messages published at the same instant');
     }
     await this.em.nativeUpdate(
       OutboxMessageSchema,
-      { id: message.id, publishedAt: null },
-      { publishedAt: message.publishedAt, nextAttemptAt: null, lockedUntil: null, lastError: null },
+      { id: { $in: messages.map((m) => m.id) }, publishedAt: null },
+      { publishedAt, nextAttemptAt: null, lockedUntil: null, lastError: null },
     );
   }
 

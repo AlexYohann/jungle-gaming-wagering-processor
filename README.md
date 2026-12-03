@@ -54,7 +54,7 @@ bun install
 bun run infra:up            # postgres + sqs + filas (não precisa da stack inteira)
 
 bun run test:unit           # 155 testes de domínio/aplicação, sem Docker
-bun run test:integration    # 101 testes contra Postgres e SQS reais
+bun run test:integration    # 104 testes contra Postgres e SQS reais
 bun run test:concurrency    # 13 cenários com paralelismo real e vários processos
 bun run test                # os três acima
 
@@ -77,7 +77,7 @@ docker compose up -d --build --wait   # a stack inteira (api + 3 workers)
 bun run test:load                     # ~4 min: HTTP misto, hot wallet e dreno SQS
 ```
 
-Mede throughput, p50/p95/p99, taxa de erro, conflitos de concorrência e outbox lag, e confere as invariantes do ledger no fim (sai com 1 se alguma falhar). Ambiente, metodologia, resultados e análise, inclusive as limitações de rodar tudo numa máquina só em WSL2: [`docs/LOAD-TEST.md`](docs/LOAD-TEST.md). Resumo: ~300–350 req/s no cenário misto (p99 250–295 ms) e ~150–170 req/s numa única wallet quente, com 0% de erro e as invariantes intactas. O gargalo encontrado é a vazão do publisher da outbox (atraso de até ~2 min sob carga sustentada).
+Mede throughput, p50/p95/p99, taxa de erro, conflitos de concorrência e outbox lag, e confere as invariantes do ledger no fim (sai com 1 se alguma falhar). Ambiente, metodologia, resultados e análise, inclusive as limitações de rodar tudo numa máquina só em WSL2: [`docs/LOAD-TEST.md`](docs/LOAD-TEST.md). Resumo: ~300–350 req/s no cenário misto (p99 250–295 ms) e ~150–170 req/s numa única wallet quente, com 0% de erro e as invariantes intactas. O gargalo encontrado foi a vazão do publisher da outbox. Com `SendMessageBatch` (10 eventos por chamada) e marcação em lote, a publicação isolada dobrou (351 → 684 eventos/s) e o atraso máximo sob carga sustentada caiu de ~2 min para ~75–85 s. O que limita agora é o emulador SQS.
 
 ## Outros comandos
 

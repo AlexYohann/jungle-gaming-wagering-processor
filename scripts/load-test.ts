@@ -482,9 +482,19 @@ async function sqsDrain(): Promise<{ wallets: Wallet[]; result: Record<string, u
        from wager_transactions where provider_id = ? and external_transaction_id like ?`,
     [PROVIDER, 'sqs-%'],
   );
-  // let the redeliveries drain too (they are acked as inbox duplicates, no new rows)
-  await Bun.sleep(3000);
-  const [workersAfterSqs, pgAfterSqs] = await Promise.all([workerMetrics(), pgStats()]);
+  // The redeliveries were enqueued last and are acked as inbox duplicates (no new rows): wait until the
+  // workers have counted all of them (polling with a deadline, not a fixed sleep).
+  const redeliveryKey = 'wagering_duplicates_detected_total{kind="inbox_redelivery"}';
+  const redeliveryDeadline = Date.now() + 120_000;
+  let workersAfterSqs = await workerMetrics();
+  while (
+    (delta(workersBeforeSqs, workersAfterSqs, 'wagering_duplicates_detected_total')[redeliveryKey] ?? 0) < redeliveries.length &&
+    Date.now() < redeliveryDeadline
+  ) {
+    await Bun.sleep(500);
+    workersAfterSqs = await workerMetrics();
+  }
+  const pgAfterSqs = await pgStats();
   const endToEnd = processedRows
     .map((row) => Number.parseInt(row.created, 10) - (sendTimes.get(row.ext) ?? Number.NaN))
     .filter(Number.isFinite)
@@ -499,6 +509,7 @@ async function sqsDrain(): Promise<{ wallets: Wallet[]; result: Record<string, u
   const sqsResult = {
     messages: SQS_MESSAGES,
     redeliveriesSent: redeliveries.length,
+    redeliveriesDeduplicated: delta(workersBeforeSqs, workersAfterSqs, 'wagering_duplicates_detected_total')[redeliveryKey] ?? 0,
     enqueueSeconds: round(enqueuedMs / 1000, 2),
     settledTransactions: settled,
     ledgerDebits: Number.parseInt(sqsLedger?.debits ?? '0', 10),
@@ -582,7 +593,11 @@ const report = {
     negativeBalances: negative.length,
     reconciliationEndpointConsistent: reconciliations.every((c) => c === true),
     hotWallet: hotCheck.ok,
-    sqsExactlyOnce: !SCENARIOS.has('sqs') || (sqsResult.settledTransactions === SQS_MESSAGES && sqsResult.ledgerDebits === SQS_MESSAGES),
+    sqsExactlyOnce:
+      !SCENARIOS.has('sqs') ||
+      (sqsResult.settledTransactions === SQS_MESSAGES &&
+        sqsResult.ledgerDebits === SQS_MESSAGES &&
+        sqsResult.redeliveriesDeduplicated === sqsResult.redeliveriesSent),
   },
 };
 
