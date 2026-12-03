@@ -142,3 +142,11 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 ## D-023 — Wallet inexistente via SQS
 
 - Mesma regra do HTTP (D-008): nada é persistido além do registro de inbox (marcado como processado), log `warn` + métrica, e a mensagem recebe ack. Reenviar a mesma mensagem (mesmo `messageId`) devolve o mesmo resultado; o provedor precisa reenviar com outro `messageId` depois de criar a wallet.
+
+## D-024 — Consumer SQS: DLQ explícita para venenosas, redrive para o resto (Fase 5)
+
+- Mensagem que nunca vai dar certo (JSON inválido, `type` desconhecido, schema inválido, `OPENING`, valor inválido, REFUND/ROLLBACK sem referência) é enviada **explicitamente** para a DLQ (`SendMessage` com `MessageDeduplicationId` = `MessageId` do SQS e atributo `reason`) e então apagada. Não faz sentido gastar `maxReceiveCount` tentativas com ela.
+- Erro transitório **ou inesperado** (bug) não recebe ack: a visibilidade é estendida com backoff `base·2^(receiveCount−1)` (teto configurável) + jitter de até 20%; a redrive policy (`maxReceiveCount` = 5) leva à DLQ. Erro inesperado entra aqui (e não na DLQ direta) porque pode ser transitório não classificado; o limite de tentativas impede loop infinito.
+- Mensagens de um mesmo `MessageGroupId` (wallet) no mesmo lote são processadas em ordem; grupos diferentes em paralelo.
+- O `messageId` do envelope (não o `MessageId` do SQS) é a chave da inbox: é estável entre reenvios do produtor.
+- `correlationId` opcional no envelope; se ausente, usa o `messageId`.

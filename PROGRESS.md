@@ -26,7 +26,7 @@ docker compose up -d --build --wait   # stack completa: init (migrations + filas
 | 1 | Esqueleto + infra (Docker Compose, NestJS, MikroORM) | ✅ concluída |
 | 3 | Schema + persistência | ✅ concluída |
 | 4 | Use cases + HTTP | ✅ concluída |
-| 5 | SQS consumer + inbox + DLQ + shutdown | ⬜ |
+| 5 | SQS consumer + inbox + DLQ + shutdown | ✅ concluída |
 | 6 | Outbox publisher + worker de PENDING_REFERENCE | ⬜ |
 | 7 | Testes de concorrência | ⬜ |
 | 8 | Observabilidade | ⬜ |
@@ -100,13 +100,23 @@ Mapeamento para a seção 13 "Unidade" do desafio:
 - [x] Testes: `test/integration/http-api.test.ts` (27, HTTP real): criação/duplicata/validação de wallet, replay com 200 e corpo original, conflito de payload e de external id, 400s de borda, 404 de wallet, todas as regras de BET/WIN/LOSS/REFUND/ROLLBACK e seus failure codes, PENDING_REFERENCE (202), PLAYER_WALLET_MISMATCH sem expor saldo, CURRENCY_MISMATCH, consultas, paginação do ledger, reconciliação consistente e divergente (forçada com `session_replication_role = replica`), banco fora → 503 + `Retry-After`, `/metrics`
 - [x] `bun run check:all` verde: **218 testes**; stack Docker reconstruída e testada com `curl` (201 → replay 200)
 
-### Fases 5–11
+### Fase 5 — SQS consumer + inbox + DLQ + shutdown
+- [x] `SqsWagerConsumer`: long polling, mesmo `ProcessWagerTransaction` do HTTP com inbox `(consumerName, messageId)`; grupos FIFO em ordem, grupos distintos em paralelo; ack só depois do commit — `src/infrastructure/messaging/SqsWagerConsumer.ts`
+- [x] Classificação: resultado de negócio (inclui REJECTED, conflito, wallet inexistente) → ack; venenosa (JSON inválido, `type` desconhecido, schema inválido, `OPENING`, valor inválido, REFUND sem referência) → `SendMessage` explícito para a DLQ com atributo `reason` + delete; transitória/inesperada → sem ack, `ChangeMessageVisibility` com backoff exponencial + jitter, redrive leva à DLQ após `maxReceiveCount`
+- [x] Shutdown: `WorkerRuntime` (`beforeApplicationShutdown`) para os loops antes de fechar pool/cliente SQS; o poll em andamento termina, mensagens recebidas e não iniciadas voltam com visibilidade 0, a em andamento termina (timeout configurável) — `src/bootstrap/WorkerRuntime.ts`
+- [x] Injeção de falha só para testes: `FAULT_INJECTION=crash_after_commit_before_ack` (`process.exit(137)` entre commit e ack)
+- [x] Testes (`test/integration/sqs-consumer.test.ts`, 7): processamento + ack + inbox; redelivery do mesmo `messageId` 3× → 1 débito; novo `messageId` com mesma key → replay; rejeição de negócio → ack (sem DLQ); 7 tipos de mensagem venenosa → DLQ com motivo; Postgres fora → retries com backoff e redrive para a DLQ; recuperação quando o banco volta
+- [x] Teste de processo real (`test/integration/worker-shutdown.test.ts`): `bun src/main.worker.ts` recebe SIGTERM com uma mensagem travada no lock (segurado pelo teste) e outra recebida e não iniciada → a primeira commita, a segunda volta imediatamente para a fila, processo encerra após close gracioso
+- [x] `bun run check:all` verde: **226 testes**
+
+### Fases 6–11
 Ver plano no `CLAUDE.md` §9.
 
 ## Problemas conhecidos / não verificado
 - O cenário obrigatório 100 + 2×80 está provado só no domínio (serializado). A prova com paralelismo real fica para a Fase 7.
 - Logs da aplicação já são JSON (pino). Os logs internos do Nest (bootstrap/rotas) ainda são texto; unificar na Fase 8.
+- Com `enableShutdownHooks`, o Nest fecha a aplicação e depois re-emite o sinal: o processo termina com 143 (SIGTERM) após o close gracioso, não com 0. O teste aceita 0/143 e exige o log `worker stopped`.
 - O hook local que roda `bun test` após cada edição usa o `bun` do Windows num caminho UNC e sempre falha ("filters did not match"). Não faz parte do projeto (D-020).
 
 ## Próximo passo
-**Fase 5 — SQS consumer + inbox + DLQ + shutdown.**
+**Fase 6 — Outbox publisher + worker de PENDING_REFERENCE.**

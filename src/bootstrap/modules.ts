@@ -12,6 +12,7 @@ import { MetricsController } from '../interfaces/http/MetricsController';
 import { WageringController } from '../interfaces/http/WageringController';
 import { WalletsController } from '../interfaces/http/WalletsController';
 import { ApplicationModule } from './ApplicationModule';
+import { WorkerRuntime } from './WorkerRuntime';
 
 const httpProviders: Provider[] = [
   { provide: APP_GUARD, useClass: ProviderAuthGuard },
@@ -46,7 +47,7 @@ export class WorkerModule {
       module: WorkerModule,
       imports: [InfrastructureModule.forRoot(config), ApplicationModule.forRoot(config, 'worker')],
       controllers: [HealthController, MetricsController],
-      providers: httpProviders,
+      providers: [...httpProviders, WorkerRuntime],
     };
   }
 }
