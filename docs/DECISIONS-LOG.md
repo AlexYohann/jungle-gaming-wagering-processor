@@ -123,7 +123,7 @@ Registro de ambiguidades do `docs/DESAFIO.md`, interpretações adotadas e desvi
 
 ## D-020 — Ambiente de desenvolvimento: WSL2
 
-- O projeto fica em `/home/areq/desafio` (WSL2/Ubuntu), e o Docker roda nativo no WSL. Comandos (`bun`, `git`, `docker`) devem rodar **dentro** do WSL. No Windows, o git recusa o repositório por "dubious ownership", e o `bun` do Windows não roda em caminho UNC (o hook local de testes falha por isso; não é problema do projeto).
+- O projeto foi desenvolvido dentro do sistema de arquivos do WSL2 (Ubuntu), com o Docker rodando nativo no WSL. Comandos (`bun`, `git`, `docker`) devem rodar **dentro** do WSL: no Windows, o git recusa o repositório por "dubious ownership" e o `bun` do Windows não roda em caminho UNC.
 - Testes de integração usam o banco `wagering_test` (criado por `docker/postgres/init/01-test-db.sql`), separado do `wagering` usado pelos containers.
 
 ## D-021 — Garantias extras no schema (Fase 3)

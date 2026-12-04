@@ -5,8 +5,6 @@ Serviço financeiro que processa transações de apostas (`BET`, `WIN`, `LOSS`, 
 - Especificação: [`docs/DESAFIO.md`](docs/DESAFIO.md)
 - Decisões, trade-offs e limitações: [`ARCHITECTURE.md`](ARCHITECTURE.md)
 - Interpretações de pontos ambíguos: [`docs/DECISIONS-LOG.md`](docs/DECISIONS-LOG.md)
-- Andamento e rastreabilidade requisito → código → teste: [`PROGRESS.md`](PROGRESS.md)
-- Roteiro da apresentação: [`docs/DEFESA.md`](docs/DEFESA.md)
 
 **Stack:** Bun 1.4 · TypeScript estrito · NestJS 12 · MikroORM 7 · PostgreSQL 16 · SQS (MiniStack, emulador compatível com LocalStack, ver D-018) · Docker Compose · zod · pino · prom-client.
 
